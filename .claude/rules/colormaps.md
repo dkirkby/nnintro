@@ -1,0 +1,71 @@
+---
+paths:
+  - frontend/src/view/colormap.ts
+  - frontend/src/view/*.ts
+  - frontend/tests/colormap.test.ts
+---
+
+# The two colour maps, and what a classifier changes
+
+Moved out of `CLAUDE.md` so it loads only with the files it governs.
+
+## Invariants that are easy to break
+
+- **Two colour maps, one per family of quantity.** `view/colormap.ts` owns
+  them: **param** (magenta/green) for weights and biases — every edge, and
+  the hidden nodes, which are filled by their bias while their number stays
+  the activation; **output** (red/blue) for the prediction — the surface, the
+  slice backgrounds, the samples, the output node and the background of the
+  parameters-to-output plot. A single map across every quantity made each
+  panel look like the others and invited comparisons between unrelated
+  numbers, so do not re-merge them. The inputs had a third map and no longer
+  do: their axes carry their numbers, so input nodes are left unfilled and
+  the two axes are plain label strips. Do not add it back without a use.
+  Within a family a colour means one number: the output node is the colour of
+  the surface under the probe. Each limit is a function of the parameters and
+  the dataset alone, never of the probe, or dragging the probe would recolour
+  the panel under it. The **output** limit is narrower than that, and
+  `outputLimit` (`view/colormap.ts`) is the only place it is decided: for a
+  regression it is `dataset.targetRange`, the range of the targets and
+  nothing else, so it does not move when the parameters do and the colour
+  under the probe means the same number either side of an edit. That range
+  is the **generator's**, declared in `datasets.py` and published with every
+  checkpoint, not the drawn samples': both generators top out at |y| = 1 by
+  construction — the tilted plane's coefficients were chosen for it (see
+  README's deviations) — but 400 uniform draws do not land on the corner
+  where the plane peaks, so a scale fitted to the sample would end at 0.91
+  instead of 1 and would move with the sampling seed. The pipeline is the
+  only thing that can know the range (it has the formula *and* can search
+  the domain), which is why this is an asset field rather than a browser
+  computation. Where a generator declares no range, the limit falls back to
+  `snugLimit(dataset.samples.y)`, the drawn targets being the only range
+  there is; `snugLimit` rather than `niceLimit` because a limit that cannot
+  shift underfoot does not need a round ladder to hold it still, and the
+  ladder would spend most of the scale — the tilted plane's targets used to
+  reach 1.07, which the ladder rounded to 1.5, leaving even its most
+  extreme sample at 71% of its colour and nothing on that map ever fully
+  red or blue. The consequence is deliberate — a prediction outside the
+  targets' range saturates, and `Randomize all` paints the whole map at one
+  end of the scale, which is the honest reading of a model nowhere near its
+  data. Do not put `surface.extent` back into it. A classifier has no such
+  range (0 and 1 are class labels, not logits, and the surface is a logit),
+  so there the limit *is* the surface's extent and its samples are drawn at
+  the ends of that scale rather than at values on it. Zero is the neutral surface colour: do not reintroduce a
+  brightness floor to make small values visible, because it moves zero off
+  neutral. Edge widths carry that floor instead.
+
+**A classifier's output is a logit, and the panels say so.** Two of the four
+datasets are classifiers, so this is not a hypothetical: sigmoid is applied
+for display and labeled, and the logit stays beside it, because the logit is
+what the parameters produce and what every plot draws (PLAN.md section 3).
+The inspector reads `logit z`, `probability p` and `class y` rather than
+`prediction ŷ` and `target y`, and its sensitivity defaults to `∂p/∂x` with
+`∂z/∂x` kept and labeled. The output colour scale stays the diverging one
+centred on zero, which is exactly right here: z = 0 is p = 0.5, so the
+neutral band in the map *is* the decision boundary. The one thing that
+cannot stay on the logit axis is the target — 0 and 1 are class labels, not
+logits — so a classifier's targets are left out of the scale's limit and a
+sample is drawn at the end of the scale its class wants. A sample over a
+neutral background is then one the model is unsure about. An explicit dashed
+p = 0.5 contour (PLAN.md section 4) is still unimplemented; the neutral band
+stands in for it.
