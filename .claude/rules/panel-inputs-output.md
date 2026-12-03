@@ -67,6 +67,20 @@ gated on the samples actually being drawn: taking the probe onto something
 invisible would silently change what the probe *is* — a sample probe has a
 target where a free one may not — with nothing on screen to explain it.
 
+A **free** probe is rounded onto a 0.01 grid before it leaves the panel
+(`PROBE_STEPS_PER_UNIT`). A pixel of the map is about 1/150 of the domain,
+so an unrounded drag reads `x₁ = 0.3466666666666667`: digits that say where
+the pointer was, not where the probe is, and that make one probe hard to
+tell from the next while the reader is comparing two of them. The rounding
+is on the input value rather than on the pixel, so the step does not change
+with the size the panel is drawn at, and the domain has the last word —
+clamp after rounding, so a drag past the edge lands on the edge. It is this
+panel's gesture and nothing else's: **samples are not on the grid**, since
+snapping onto one takes the probe to the point as drawn, which is why the
+network panel and the inspector still print three decimals for an input. A
+grid coarse enough to round the samples visibly would move the probe off
+the dot it had just snapped to.
+
 It opens with no
 samples drawn and the probe at `OPENING_PROBE` (`state.ts`), 0.5 in each
 input, clamped into that input's domain: the panel is there to be probed

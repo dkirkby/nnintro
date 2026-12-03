@@ -596,6 +596,38 @@ describe("the input \u2192 output panel", () => {
     expect(container.querySelectorAll(".io-slice-x2 .slice-curve")).toHaveLength(1);
   });
 
+  it("SNAPS A DRAGGED PROBE ONTO THE 0.01 GRID, and clamps to the domain", () => {
+    view.render(explorer.snapshot(), frame());
+    const mapSvg = container.querySelector<SVGElement>(".io-marks")!;
+    // jsdom draws nothing, so the panel's own box has to be supplied, as do
+    // the capture calls the drag uses to keep the pointer.
+    mapSvg.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 300, height: 300 }) as DOMRect;
+    mapSvg.setPointerCapture = () => {};
+    mapSvg.hasPointerCapture = () => true;
+    const drag = (clientX: number, clientY: number): void => {
+      mapSvg.dispatchEvent(
+        new MouseEvent("pointermove", { clientX, clientY, bubbles: true }),
+      );
+    };
+
+    // 97.5 px of 300 across a domain of [-1, 1] is -0.35, exactly on the
+    // grid; 98 px is -0.3466666…, which rounds onto it.
+    drag(98, 150);
+    expect(explorer.snapshot().x[0]).toBe(-0.35);
+    expect(explorer.snapshot().x[1]).toBe(0);
+    // A grid value is the number the readouts print, not a neighbour of it.
+    expect(explorer.snapshot().x[0].toFixed(3)).toBe("-0.350");
+
+    drag(151, 97);
+    expect(explorer.snapshot().x[0]).toBe(0.01);
+    expect(explorer.snapshot().x[1]).toBe(0.35);
+
+    // Past the edge the domain wins, and the probe lands on the edge itself.
+    drag(-40, 400);
+    expect(explorer.snapshot().x).toEqual([-1, -1]);
+  });
+
   it("DRAWS THE TWO INPUT AXES through the origin, under everything else", () => {
     view.render(explorer.snapshot(), frame(true));
     const axes = Array.from(container.querySelectorAll<SVGElement>(".io-marks .map-axis"));

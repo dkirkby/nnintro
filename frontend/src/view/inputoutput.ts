@@ -23,6 +23,11 @@
  * arbitrary point in a stochastic dataset has no label (PLAN.md section 3).
  * The snapped dot is drawn larger and over the crosshairs.
  *
+ * A **free** probe is rounded onto a 0.01 grid, so a dragged crosshair reads
+ * as two short numbers rather than as the pixel it happened to land on. The grid is this panel's gesture and nothing else's: a sample
+ * sits wherever it was drawn, which is why every panel that prints an input
+ * still prints three decimals.
+ *
  * The slice backgrounds are the output scale, so a slice's height and its
  * background are two readings of the same number. The inputs have no colour
  * of their own: their axes carry their numbers.
@@ -49,6 +54,18 @@ const SAMPLE_RADIUS = 3.2;
  * in the map that is not underneath them.
  */
 const SNAPPED_RADIUS = 5.4;
+/**
+ * The grid a free probe is rounded onto, written as steps per unit: 100 is a
+ * step of 0.01. A pixel of the map is about 1/150 of its domain, so an
+ * unrounded drag gives inputs like 0.3466666666666667 — digits that are an
+ * artefact of where the pointer landed and that make one probe hard to tell
+ * from the next. The rounding is applied to the input *value*, not to the
+ * pixel, so the step is the same whatever size the panel is drawn at.
+ * Samples are not on this grid: snapping onto one takes the probe to the
+ * point itself (see `snapTarget`), which is why every panel that prints an
+ * input still prints three decimals.
+ */
+const PROBE_STEPS_PER_UNIT = 100;
 
 export interface InputOutputView {
   render(snapshot: Snapshot, frame: InputOutputFrame): void;
@@ -172,8 +189,8 @@ export function createInputOutputView(options: InputOutputOptions): InputOutputV
     onProbe({
       kind: "free",
       x: [
-        Math.min(x1hi, Math.max(x1lo, fromPixelX(px))),
-        Math.min(x2hi, Math.max(x2lo, fromPixelY(py))),
+        clamp(onGrid(fromPixelX(px)), x1lo, x1hi),
+        clamp(onGrid(fromPixelY(py)), x2lo, x2hi),
       ],
     });
   }
@@ -338,6 +355,27 @@ export function createInputOutputView(options: InputOutputOptions): InputOutputV
       container.replaceChildren();
     },
   };
+}
+
+/**
+ * One input value rounded onto the probe grid. Multiply then divide, never
+ * `Math.round(value / step) * step`: scaling an integer back down by a
+ * division lands on the nearest double to the decimal the reader is shown
+ * (0.35), where multiplying by 0.01 lands a little past it
+ * (0.35000000000000003), which a readout with enough digits would print.
+ */
+function onGrid(value: number): number {
+  return Math.round(value * PROBE_STEPS_PER_UNIT) / PROBE_STEPS_PER_UNIT;
+}
+
+/**
+ * The domain has the last word: rounding happens first and the clamp after
+ * it, so a drag past the edge lands exactly on the edge rather than one
+ * step inside it or, on a domain whose bound is not itself on the grid, one
+ * step outside.
+ */
+function clamp(value: number, lo: number, hi: number): number {
+  return Math.min(hi, Math.max(lo, value));
 }
 
 interface SliceDraw {
