@@ -45,6 +45,14 @@ not more SVG inside it: the plot's own units are its x axis, which is
 shared with the colour bar and the sliders, so anything drawn in them
 would have to come out of that axis.
 
+**With no unit selected the panel is a single line of text** (`.panel-empty`)
+naming the panel where a unit is picked. Every mark in here is about one
+unit — the curves, the dots, the sliders — so a plot of the prediction
+alone would be a different panel wearing this one's frame; and the sliders
+go with it, because live controls for parameters nothing on screen names are
+worse than none. `rowsFor([])` is what drops them, so their `input`
+listeners go too.
+
 ## An invariant that is easy to break
 
 - **The parameters-to-output axis is fitted to the selected unit's sweeps,

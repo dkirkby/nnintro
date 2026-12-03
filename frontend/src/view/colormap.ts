@@ -5,20 +5,24 @@
  * and invited comparisons between numbers that have nothing to do with each
  * other, so the families are visually distinct:
  *
- * - **param** (magenta/green) — weights and biases: every edge, and the
- *   hidden nodes, which are filled by their bias while still showing their
- *   activation as a number.
+ * - **param** (magenta/green) — weights and biases: every edge, and every
+ *   unit, which is filled by its bias while still showing its activation
+ *   as a number. Every colour in the network panel is this family's: the
+ *   output unit is a unit, so it wears its bias like the rest.
  * - **output** (red/blue) — the prediction: the surface, the slice
- *   backgrounds, the samples, the output node, and the background of the
- *   parameters-to-output plot.
+ *   backgrounds, the samples, the scale in the network panel's gutter, and
+ *   the background of the parameters-to-output plot.
  *
  * The inputs had a third map. They do not need one: their two axes are the
  * plot axes, which carry their own numbers, so the input nodes are left
  * unfilled and the axes are plain. Do not add it back without a use.
  *
- * Within a family a colour means one number, so the output node is the
- * colour of the surface under the probe. Across families it means nothing,
- * which is the point.
+ * Within a family a colour means one number: the surface under the probe,
+ * the slice backgrounds and the gutter scale are the same red/blue at the
+ * same ŷ. Across families it means nothing, which is the point — and the
+ * reason the output node is not filled with its prediction: one node of the
+ * diagram on the other map made `Parameters` govern a colour that was not
+ * a parameter. ŷ is that node's number, and the gutter's scale.
  *
  * Zero is the neutral surface colour and the map is linear in the value, so
  * sign is readable and "nearly nothing" looks like nearly nothing.

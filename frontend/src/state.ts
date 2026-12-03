@@ -9,9 +9,13 @@
  *    selected and then look at it, so losing the selection on edit would
  *    break the core interaction (a Stage 0 exit condition).
  *
- * The selection is a *unit*, not a single parameter, and there is no empty
- * selection: a neuron and everything feeding it is the smallest thing worth
- * looking at, and the explorer opens on the output unit.
+ * The selection is a *unit*, not a single parameter: a neuron and
+ * everything feeding it is the smallest thing worth looking at, since a
+ * lone weight is not a quantity the network computes anything with. It can
+ * also be **empty**, and starts that way — the explorer opens on the
+ * network as a whole, and the panels that are about one unit stay empty
+ * until the reader picks one. Clicking anything in the network diagram
+ * that is not a node or an edge empties it again.
  */
 
 import {
@@ -98,8 +102,12 @@ export interface Snapshot {
   version: number;
   parameters: LayerParameters[];
   provenance: Provenance;
-  /** The selected unit: its bias and every weight feeding it. Never null. */
-  selection: UnitRef;
+  /**
+   * The selected unit: its bias and every weight feeding it. Null when
+   * nothing is selected, which is where the explorer opens; the panels
+   * that are about one unit clear themselves on it.
+   */
+  selection: UnitRef | null;
   probe: Probe;
   x: number[];
   trace: Trace;
@@ -131,7 +139,8 @@ export interface Explorer {
   lastEdit(): EditRecord | null;
   subscribe(listener: (snapshot: Snapshot) => void): () => void;
 
-  selectUnit(unit: UnitRef): void;
+  /** Null clears the selection, which is a state like any other. */
+  selectUnit(unit: UnitRef | null): void;
   setProbe(probe: Probe): void;
   setParameter(ref: ParameterRef, value: number): void;
 
@@ -165,12 +174,12 @@ export function createExplorer(checkpoint: Checkpoint): Explorer {
   };
   let parameters = cloneParameters(baseline.parameters);
   let provenance: Provenance = baseline.provenance;
-  // The output unit, so the panel opens on the parameters nearest the
-  // prediction: the ones whose sweeps move it most.
-  let selection: UnitRef = {
-    layer: checkpoint.parameters.length - 1,
-    out: 0,
-  };
+  // Nothing, so the explorer opens on the network as a whole rather than
+  // on one neuron of it: the first thing a reader meeting the diagram
+  // looks at is its shape, and the unit panels fill in when they pick a
+  // unit. It used to open on the output unit, for the parameters nearest
+  // the prediction; that made the panels about a choice nobody had made.
+  let selection: UnitRef | null = null;
   // The input space opens with no samples drawn, so the probe starts off the
   // origin and off sample 0: away from the axes it draws, with both inputs
   // non-zero, so every term of the first neuron's sum is a real number. The

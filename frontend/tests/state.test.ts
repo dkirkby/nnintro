@@ -42,10 +42,26 @@ describe("createExplorer", () => {
     expect(explorer.snapshot().test.meanLoss).toBeCloseTo(CHECKPOINT.metrics.testLoss, 12);
   });
 
-  it("OPENS ON THE OUTPUT UNIT, never on nothing", () => {
-    // There is no empty selection and no way to deselect: the explorer
-    // starts on the parameters nearest the prediction.
+  it("OPENS WITH NOTHING SELECTED", () => {
+    // The explorer opens on the network as a whole; the panels that are
+    // about one unit stay empty until the reader picks one.
+    expect(explorer.snapshot().selection).toBeNull();
+  });
+
+  it("CLEARS THE SELECTION when asked for nothing", () => {
+    explorer.selectUnit(OUTPUT_UNIT);
     expect(explorer.snapshot().selection).toEqual(OUTPUT_UNIT);
+
+    const before = explorer.snapshot().version;
+    explorer.selectUnit(null);
+    expect(explorer.snapshot().selection).toBeNull();
+    expect(explorer.snapshot().version).toBeGreaterThan(before);
+
+    // Clearing an already empty selection changes nothing, exactly as
+    // reselecting the same unit does not.
+    const after = explorer.snapshot().version;
+    explorer.selectUnit(null);
+    expect(explorer.snapshot().version).toBe(after);
   });
 
   it("OPENS WITH THE PROBE OFF THE ORIGIN, at (0.5, 0.5) here", () => {

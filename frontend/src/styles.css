@@ -241,6 +241,10 @@ h2.has-help { display: flex; align-items: center; gap: 8px; }
    in the row at the top: they are about this one panel. */
 .panel-toggles {
   display: flex;
+  /* Five boxes on the network panel, which is resizable down to three
+     columns: they wrap rather than overflow the figure they act on. */
+  flex-wrap: wrap;
+  row-gap: 2px;
   gap: 14px;
   flex: 0 0 auto;
   padding-bottom: 8px;
@@ -253,6 +257,19 @@ h2.has-help { display: flex; align-items: center; gap: 8px; }
    hidden layer -- is greyed in place rather than removed, like the display
    modes with the parameters off. */
 .toggle.is-inert, .toggle.is-inert input { cursor: not-allowed; }
+
+/* What a panel that is about one unit says while no unit is selected. The
+   legend's own quieter voice, since it is an instruction rather than a
+   reading: it names the panel where the selection is made, which is the
+   only way to fill this one. */
+.panel-empty {
+  margin: 0;
+  padding: 4px 0;
+  max-width: 46ch;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--ink-dim);
+}
 
 /* The resize corner. Two short lines rather than an icon, in the panel's
    own ink, so it reads as part of the frame. */
@@ -546,6 +563,23 @@ h2.has-help { display: flex; align-items: center; gap: 8px; }
 .output-bar-frame { fill: none; stroke: var(--line); }
 .output-marker { fill: var(--ink); }
 .output-bar-label { font-size: 12px; fill: var(--ink-dim); }
+
+/* The network closed up: one box from the input column to the output node,
+   in place of the edges and the hidden units. An outline with a light fill,
+   not a block of ink, so it reads as a part of the figure left closed
+   rather than as a thing drawn in it; the fill is mixed from the theme's own
+   tokens, so a theme change repaints it with no re-render. It takes no
+   pointer events, because it covers the inner half of the nodes it reaches
+   to and the output node is still there to be clicked. */
+.closed-network { pointer-events: none; }
+.network-block {
+  fill: color-mix(in oklch, var(--ink) 7%, var(--surface-2));
+  stroke: var(--ink-dim);
+  stroke-width: 1;
+}
+/* Twice the bar label's size: this one names a side of a box the whole
+   panel has closed up into, not a row of a strip. */
+.network-block-label { font-size: 26px; fill: var(--ink-dim); }
 
 /* An edge whose value the colour scale cannot show: dotted grey says "too
    small to see here" rather than leaving an invisible line. The rule beats

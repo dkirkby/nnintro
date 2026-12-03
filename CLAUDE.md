@@ -45,19 +45,23 @@ loaded, read it first.
 | `workspace.md` | `view/workspace.ts`, `view/layout.ts` — the panel canvas, what pushes what, and the three things easy to undo |
 | `session-and-catalog.md` | `main.ts`'s shell/session split, `view/selector.ts`, `model/catalog.ts` |
 | `panel-inputs-output.md` | `view/inputoutput.ts`, `model/thresholds.ts`, `model/surface.ts` — the shared axes, the thresholds, probe snapping |
-| `panel-network.md` | `view/network.ts`, `view/adapter.ts` — the two toggles, the output scale gutter, edge visibility, the selection hairline |
+| `panel-network.md` | `view/network.ts`, `view/adapter.ts` — the five toggles (the closed box among them), the output scale gutter, edge visibility, the selection hairline |
 | `panel-paramspace.md` | `view/paramspace.ts`, `model/curves.ts` — the sweeps, and the output bar opened out |
 | `panel-tensors-and-help.md` | `view/tensors.ts`, `view/help.ts` |
 | `panel-inspector.md` | `view/inspector.ts` |
 | `colormaps.md` | `view/colormap.ts` — the two maps, each limit, and what a classifier reads differently |
 | `pipeline-curation.md` | `src/nnintro/` — why `train.curate` runs 256 attempts |
 
-**Selection is a *unit*, not a single parameter, and is never empty.**
+**Selection is a *unit*, not a single parameter, and may be empty.**
 Clicking a node selects that neuron and every edge feeding it; clicking an
 edge selects the neuron it *feeds*, with its siblings into the same neuron.
-The explorer opens on the output unit and its final-layer edges. An input
-node owns no parameters, so clicking one selects nothing and leaves the
-current unit alone: there is no way to deselect. `UnitRef` and
+The explorer **opens with nothing selected**, on the network as a whole, and
+a click anywhere in the network figure that is not a node or an edge clears
+the selection again — the figure's own background included, and an input
+node, which owns no parameters and so selects none. `Snapshot.selection` is
+therefore `UnitRef | null`, and the panels that are about one unit (the
+sweeps, the neuron panel, the tensor panel's band, the diagram's ring and
+rails) clear themselves on it. `UnitRef` and
 `unitParameters` (`model/types.ts`) are the whole vocabulary; the latter
 orders a unit's parameters the way the UI lists them — the bias first, then
 the weights by source index, which is top to bottom as nnet-svg draws them.

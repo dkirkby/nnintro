@@ -41,6 +41,13 @@ const CHECKPOINT = checkpointNamed(PRIMARY);
 const WEIGHT: ParameterRef = { kind: "weight", layer: 0, out: 1, in: 0 };
 /** Hidden unit 1: what a click on that weight's edge now selects. */
 const WEIGHT_UNIT: UnitRef = unitOf(WEIGHT);
+/**
+ * The output unit, which the panels about one unit are exercised on.
+ *
+ * Selected explicitly now: the explorer opens with nothing selected, so a
+ * panel that is about a unit has to be given one first.
+ */
+const OUTPUT_UNIT: UnitRef = { layer: CHECKPOINT.parameters.length - 1, out: 0 };
 const ACTIVATION = CHECKPOINT.architecture.hiddenActivation!;
 const SURFACE = outputSurface(CHECKPOINT.parameters, ACTIVATION, CHECKPOINT.dataset.domain, 12);
 const PALETTE: Palette = {
@@ -68,7 +75,10 @@ function netFrame(over: Partial<NetworkFrame> = {}): NetworkFrame {
     mode: "weights",
     palette: PALETTE,
     showSamples: false,
-    showValues: true,
+    showInputs: true,
+    showInternal: true,
+    showOutput: true,
+    showGraph: true,
     showParameters: true,
     ...over,
   };
@@ -90,8 +100,10 @@ describe("the network view", () => {
       layerSizes: CHECKPOINT.architecture.layerSizes,
       idPrefix: "test",
       onSelect: (unit) => {
+        // Null included, as `main.ts` does it: a click outside the nodes
+        // clears the selection.
         selected = unit;
-        if (unit) explorer.selectUnit(unit);
+        explorer.selectUnit(unit);
       },
     });
     view.render(explorer.snapshot(), netFrame());
@@ -109,9 +121,9 @@ describe("the network view", () => {
   });
 
   /**
-   * The panel's own two switches, which build the figure up rather than
-   * showing all of it at once: the shape of the network, then what the
-   * parameters do to it, then the numbers themselves.
+   * The panel's own switches, which build the figure up rather than showing
+   * all of it at once: a closed box, then the shape of the network, then
+   * what the parameters do to it, then the numbers themselves.
    */
   describe("putting the numbers and the parameters away", () => {
     const edges = () =>
@@ -119,13 +131,39 @@ describe("the network view", () => {
     const nodes = () =>
       Array.from(container.querySelectorAll<SVGElement>('.dn-node[data-key^="n:"]'));
 
-    it("TAKES THE NUMBER OFF EVERY NODE, and touches nothing else", () => {
-      const coloured = nodes().map((node) => node.getAttribute("fill"));
-      expect(container.querySelectorAll(".dn-node-label").length).toBeGreaterThan(0);
+    /** The labels of one family of node, by the layer they sit on. */
+    const labelsOn = (predicate: (layer: number) => boolean) =>
+      Array.from(container.querySelectorAll<SVGElement>(".dn-node-label")).filter(
+        (label) => predicate(Number(label.getAttribute("data-layer-index"))),
+      );
+    const sizes = CHECKPOINT.architecture.layerSizes;
+    const last = sizes.length - 1;
 
-      view.render(explorer.snapshot(), netFrame({ showValues: false }));
+    it("TAKES THE NUMBER OFF ONE FAMILY OF NODE AT A TIME", () => {
+      const coloured = nodes().map((node) => node.getAttribute("fill"));
+      expect(labelsOn(() => true)).toHaveLength(sizes.reduce((a, b) => a + b, 0));
+
+      view.render(explorer.snapshot(), netFrame({ showInputs: false }));
+      expect(labelsOn((layer) => layer === 0)).toHaveLength(0);
+      expect(labelsOn((layer) => layer > 0)).toHaveLength(
+        sizes.slice(1).reduce((a, b) => a + b, 0),
+      );
+
+      view.render(explorer.snapshot(), netFrame({ showInternal: false }));
+      expect(labelsOn((layer) => layer > 0 && layer < last)).toHaveLength(0);
+      expect(labelsOn((layer) => layer === 0)).toHaveLength(sizes[0]);
+      expect(labelsOn((layer) => layer === last)).toHaveLength(sizes[last]);
+
+      view.render(explorer.snapshot(), netFrame({ showOutput: false }));
+      expect(labelsOn((layer) => layer === last)).toHaveLength(0);
+      expect(labelsOn((layer) => layer === 0)).toHaveLength(sizes[0]);
+
+      // None of them is a colour switch: the fills are untouched.
+      view.render(
+        explorer.snapshot(),
+        netFrame({ showInputs: false, showInternal: false, showOutput: false }),
+      );
       expect(container.querySelectorAll(".dn-node-label")).toHaveLength(0);
-      // The parameters are a separate switch: the colours stay.
       expect(nodes().map((node) => node.getAttribute("fill"))).toEqual(coloured);
     });
 
@@ -145,8 +183,88 @@ describe("the network view", () => {
       expect(new Set(nodes().map((node) => node.getAttribute("fill")))).toEqual(
         new Set(["var(--ink)"]),
       );
-      // The numbers are the other switch, and it is still on.
+      // The numbers are the other switches, and they are still on.
       expect(container.querySelectorAll(".dn-node-label").length).toBeGreaterThan(0);
+    });
+
+    /**
+     * The graph put away: one box from the right edge of the input column
+     * to the left edge of the output node, in place of the edges and the
+     * hidden units, with the two ends of the function still drawn.
+     */
+    describe("CLOSING THE NETWORK UP INTO ONE BOX", () => {
+      const closed = () => netFrame({ showGraph: false });
+      const block = () => container.querySelector<SVGRectElement>(".network-block")!;
+      const number = (element: Element, name: string) =>
+        Number(element.getAttribute(name));
+
+      it("leaves the inputs and the output, and nothing between them", () => {
+        view.render(explorer.snapshot(), closed());
+
+        expect(container.querySelectorAll(".dn-edge")).toHaveLength(0);
+        expect(container.querySelectorAll(".edge-target")).toHaveLength(0);
+        expect(container.querySelectorAll(".edge-outline")).toHaveLength(0);
+        // Every hidden unit gone; both ends still there to be clicked.
+        expect(nodes().map((node) => node.getAttribute("data-layer-index"))).toEqual([
+          ...Array.from({ length: sizes[0] }, () => "0"),
+          ...Array.from({ length: sizes[last] }, () => String(last)),
+        ]);
+        expect(block()).not.toBeNull();
+      });
+
+      it("spans the gap between the two columns and covers every node", () => {
+        view.render(explorer.snapshot(), closed());
+        const box = block();
+        const discs = nodes();
+        const radius = number(discs[0], "r");
+        const cx = (layer: number) =>
+          discs
+            .filter((node) => node.getAttribute("data-layer-index") === String(layer))
+            .map((node) => number(node, "cx"));
+        const cy = discs.map((node) => number(node, "cy"));
+
+        // From the right edge of the input discs to the left edge of the
+        // output disc, outlines included, so it butts onto both.
+        expect(number(box, "x")).toBeGreaterThanOrEqual(Math.max(...cx(0)) + radius);
+        expect(number(box, "x") + number(box, "width")).toBeLessThanOrEqual(
+          Math.min(...cx(last)) - radius,
+        );
+        // Tall enough for every row there is, the input and output rows
+        // included: a linear model has no hidden layer to measure.
+        expect(number(box, "y")).toBeLessThanOrEqual(Math.min(...cy) - radius);
+        expect(number(box, "y") + number(box, "height")).toBeGreaterThanOrEqual(
+          Math.max(...cy) + radius,
+        );
+      });
+
+      it("keeps the two ends' numbers on top of the box, and drops the rest", () => {
+        view.render(explorer.snapshot(), closed());
+        // Drawn under the renderer's label layer, so a number the box
+        // overruns is still legible.
+        const svg = container.querySelector("svg")!;
+        const order = Array.from(svg.children).map((child) => child.getAttribute("class"));
+        expect(order.indexOf("closed-network")).toBeLessThan(order.indexOf("dn-labels"));
+        // The internal numbers go with the units they labelled, even though
+        // their own box is still checked.
+        expect(labelsOn((layer) => layer > 0 && layer < last)).toHaveLength(0);
+        expect(labelsOn((layer) => layer === 0)).toHaveLength(sizes[0]);
+        expect(labelsOn((layer) => layer === last)).toHaveLength(sizes[last]);
+
+        // And the two ends answer to their own boxes still.
+        view.render(explorer.snapshot(), netFrame({ showGraph: false, showInputs: false }));
+        expect(labelsOn((layer) => layer === 0)).toHaveLength(0);
+        expect(labelsOn((layer) => layer === last)).toHaveLength(sizes[last]);
+      });
+
+      it("opens back up with every edge and unit selectable again", () => {
+        view.render(explorer.snapshot(), closed());
+        view.render(explorer.snapshot(), netFrame());
+        expect(container.querySelector(".network-block")).toBeNull();
+        expect(edges()).toHaveLength(
+          sizes.slice(0, -1).reduce((sum, n, i) => sum + n * sizes[i + 1], 0),
+        );
+        expect(nodes()).toHaveLength(sizes.reduce((a, b) => a + b, 0));
+      });
     });
 
     it("keeps the selected unit legible once every node is the same ink", () => {
@@ -182,7 +300,12 @@ describe("the network view", () => {
     it("can put both away at once", () => {
       view.render(
         explorer.snapshot(),
-        netFrame({ showValues: false, showParameters: false }),
+        netFrame({
+          showInputs: false,
+          showInternal: false,
+          showOutput: false,
+          showParameters: false,
+        }),
       );
       expect(container.querySelectorAll(".dn-node-label")).toHaveLength(0);
       expect(new Set(edges().map((edge) => edge.getAttribute("stroke")))).toEqual(
@@ -292,9 +415,19 @@ describe("the network view", () => {
     ).not.toContain("is-selected");
   });
 
-  it("opens on the output unit and its final-layer edges", () => {
+  it("OPENS WITH NOTHING SELECTED, and takes a unit from a click", () => {
     const last = CHECKPOINT.architecture.layerSizes.length - 1;
     const width = CHECKPOINT.architecture.layerSizes[last - 1];
+    // The explorer opens on the network, not on one neuron of it: no ring,
+    // no rails, nothing for the unit panels to be about.
+    expect(explorer.snapshot().selection).toBeNull();
+    expect(container.querySelectorAll(".is-selected")).toHaveLength(0);
+    expect(container.querySelectorAll(".edge-outline")).toHaveLength(0);
+
+    container
+      .querySelector(`[data-key="n:${last}:0"]`)!
+      .dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    view.render(explorer.snapshot(), netFrame());
     expect(explorer.snapshot().selection).toEqual(
       nodeUnit({ layerIndex: last, nodeIndex: 0 }),
     );
@@ -308,6 +441,23 @@ describe("the network view", () => {
           .classList,
       ).toContain("is-selected");
     }
+  });
+
+  it("CLEARS THE SELECTION on a click that misses the nodes and edges", () => {
+    explorer.selectUnit(WEIGHT_UNIT);
+    view.render(explorer.snapshot(), netFrame());
+    expect(container.querySelectorAll(".dn-node.is-selected")).toHaveLength(1);
+
+    // The figure's own background, which is as much "outside the nodes" as
+    // the blank room beside them: the listener is on the container, so the
+    // margin the drawing is centred in clears too.
+    container.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    expect(selected).toBeNull();
+    expect(explorer.snapshot().selection).toBeNull();
+
+    view.render(explorer.snapshot(), netFrame());
+    expect(container.querySelectorAll(".is-selected")).toHaveLength(0);
+    expect(container.querySelectorAll(".edge-outline")).toHaveLength(0);
   });
 
   it("still reads an edge destination-first on the way to its unit", () => {
@@ -332,14 +482,14 @@ describe("the network view", () => {
     expect(selected).toEqual({ layer: 0, out: 2 });
   });
 
-  it("the input layer's nodes own nothing, so selecting one selects nothing", () => {
-    // The one click that changes nothing: there is no way to deselect, so
-    // the unit that was selected stays selected.
-    const before = explorer.snapshot().selection;
+  it("the input layer's nodes own nothing, so clicking one clears", () => {
+    // An input owns no parameters, so selecting it selects no unit -- and
+    // selecting no unit is now a state the explorer can be in.
+    explorer.selectUnit(WEIGHT_UNIT);
     const element = container.querySelector<SVGElement>('[data-key="n:0:0"]');
     element!.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
     expect(selected).toBeNull();
-    expect(explorer.snapshot().selection).toEqual(before);
+    expect(explorer.snapshot().selection).toBeNull();
   });
 
   it("KEEPS THE SELECTION VISIBLE after an edit re-renders the view", () => {
@@ -577,7 +727,7 @@ describe("the network's node colours", () => {
     });
   });
 
-  it("FILLS EACH NODE FROM ITS OWN FAMILY's MAP", () => {
+  it("FILLS EVERY UNIT WITH ITS BIAS, THE OUTPUT UNIT INCLUDED", () => {
     const snapshot = explorer.snapshot();
     view.render(snapshot, netFrame());
     const last = CHECKPOINT.architecture.layerSizes.length - 1;
@@ -596,8 +746,40 @@ describe("the network's node colours", () => {
       PALETTE.param.css(snapshot.trace.act[1][0]),
     );
 
+    // And so does the output unit: it is a unit like any other, so the
+    // whole diagram is one family. Its fill was the prediction once, which
+    // put the last node of the diagram on the other map and made the
+    // `Parameters` box govern a colour that was not a parameter.
     const output = container.querySelector(`[data-key="n:${last}:0"]`)!;
-    expect(output.getAttribute("fill")).toBe(PALETTE.output.css(snapshot.trace.output));
+    const outputBias = snapshot.parameters[last - 1].b[0];
+    expect(output.getAttribute("fill")).toBe(PALETTE.param.css(outputBias));
+    expect(output.getAttribute("fill")).not.toBe(
+      PALETTE.output.css(snapshot.trace.output),
+    );
+  });
+
+  it("MOVES THE OUTPUT NODE'S COLOUR WHEN ITS BIAS CHANGES, NOT WHEN ŷ DOES", () => {
+    const last = CHECKPOINT.architecture.layerSizes.length - 1;
+    const node = () => container.querySelector(`[data-key="n:${last}:0"]`)!;
+    view.render(explorer.snapshot(), netFrame());
+    const before = node().getAttribute("fill");
+
+    // An edit upstream moves the prediction and leaves the output unit's
+    // own bias alone: the node keeps its colour and changes its number.
+    explorer.setParameter(WEIGHT, explorer.snapshot().parameters[0].W[1][0] + 1);
+    view.render(explorer.snapshot(), netFrame());
+    expect(node().getAttribute("fill")).toBe(before);
+
+    // Its bias is what that fill is: editing it repaints the node.
+    explorer.setParameter(
+      { kind: "bias", layer: last - 1, out: 0 },
+      explorer.snapshot().parameters[last - 1].b[0] + 0.5,
+    );
+    view.render(explorer.snapshot(), netFrame());
+    expect(node().getAttribute("fill")).not.toBe(before);
+    expect(node().getAttribute("fill")).toBe(
+      PALETTE.param.css(explorer.snapshot().parameters[last - 1].b[0]),
+    );
   });
 
   it("still shows the activation as the number on a hidden node", () => {
@@ -654,6 +836,9 @@ describe("the parameters → output panel", () => {
     document.body.replaceChildren(container);
     explorer = createExplorer(CHECKPOINT);
     explorer.setProbe({ kind: "free", x: [0.649, -0.64] });
+    // This panel is about one unit, and nothing is selected until some-
+    // thing is: its own empty state is tested below.
+    explorer.selectUnit(OUTPUT_UNIT);
     edited = null;
     view = createParamSpaceView({
       container,
@@ -681,6 +866,28 @@ describe("the parameters → output panel", () => {
         node.getAttribute("data-param"),
       ),
     ).toEqual(["b[0][1]", "W[0][1][0]", "W[0][1][1]"]);
+  });
+
+  it("EMPTIES WITH THE SELECTION, sliders included", () => {
+    view.render(explorer.snapshot(), frame());
+    expect(container.querySelectorAll(".param-slider").length).toBeGreaterThan(0);
+
+    // Every mark in this panel is about one unit, so with no unit there is
+    // nothing to draw -- and no live sliders for parameters nothing on
+    // screen names.
+    explorer.selectUnit(null);
+    view.render(explorer.snapshot(), frame());
+    expect(container.querySelector(".panel-empty")).not.toBeNull();
+    expect(container.textContent).toContain("No unit selected");
+    expect(container.querySelectorAll(".param-curve")).toHaveLength(0);
+    expect(container.querySelectorAll(".param-slider")).toHaveLength(0);
+    expect(container.querySelector(".param-plot")).toBeNull();
+
+    // And it comes back whole.
+    explorer.selectUnit(OUTPUT_UNIT);
+    view.render(explorer.snapshot(), frame());
+    expect(container.querySelector(".panel-empty")).toBeNull();
+    expect(container.querySelectorAll(".param-slider").length).toBeGreaterThan(0);
   });
 
   it("PUTS EVERY DOT ON THE OUTPUT LINE, which is the panel's whole claim", () => {
@@ -1063,11 +1270,21 @@ describe("the inspector", () => {
     }
   });
 
-  it("has no empty state, since the selection is never empty", () => {
+  it("EMPTIES WITH THE SELECTION, title included", () => {
     inspector.render(explorer.snapshot(), null);
-    expect(container.textContent).not.toContain("Nothing selected");
-    // The name is the panel's title now, not a heading inside its body.
-    // The explorer opens on the output unit, which here is layer 2.
+    // Nothing is selected until something is clicked, and a panel titled
+    // "Neuron: layer 2, unit 0" over a blank body would name a unit that
+    // nothing else on screen marks.
+    expect(container.querySelector(".panel-empty")).not.toBeNull();
+    expect(container.textContent).toContain("No unit selected");
+    expect(neuronTitle).toBe("Neuron");
+    expect(container.querySelector(".phi-plot")).toBeNull();
+
+    // And fills in once a unit is picked. The name is the panel's title
+    // now, not a heading inside its body.
+    explorer.selectUnit({ layer: 1, out: 0 });
+    inspector.render(explorer.snapshot(), null);
+    expect(container.querySelector(".panel-empty")).toBeNull();
     expect(neuronTitle).toBe("Neuron: layer 2, unit 0");
     expect(container.querySelector(".phi-plot")).not.toBeNull();
   });
@@ -1322,6 +1539,7 @@ describe("a classifier's panels", () => {
       outputName: "z",
       onEdit: () => {},
     });
+    explorer.selectUnit({ layer: CLASSIFIER_CHECKPOINT.parameters.length - 1, out: 0 });
     const snapshot = explorer.snapshot();
     const curves = parameterCurves(
       snapshot.parameters,
@@ -1644,10 +1862,11 @@ describe("snapping the probe onto a sample", () => {
 /**
  * The output bar in the network panel's right-hand gutter.
  *
- * The output node is the prediction -- its fill and its badge -- and the bar
- * is the axis that fill came off, so the prediction and the target it is
- * being compared against are two marks on one scale rather than two printed
- * numbers to relate. It appears only with the samples shown and the probe on
+ * The output node carries the prediction as its number -- its fill is its
+ * own bias, like every other unit's -- and the bar is the axis that number
+ * lives on, so the prediction and the target it is being compared against
+ * are two marks on one scale rather than two printed numbers to relate. It
+ * is the panel's only output-family colour. It appears only with the samples shown and the probe on
  * one of them: both conditions the reader can see on screen.
  */
 describe("the output bar beside the output node", () => {
@@ -1893,8 +2112,8 @@ describe("the panels at every selectable shape", () => {
       explorer = createExplorer(checkpoint);
     });
 
-    it("OPENS ON THE OUTPUT UNIT, whatever the depth", () => {
-      expect(explorer.snapshot().selection).toEqual({ layer: sizes.length - 2, out: 0 });
+    it("OPENS WITH NOTHING SELECTED, whatever the depth", () => {
+      expect(explorer.snapshot().selection).toBeNull();
     });
 
     it("DRAWS ONE DOT PER PARAMETER in the tensor panel", () => {
@@ -1933,6 +2152,7 @@ describe("the panels at every selectable shape", () => {
         outputName: checkpoint.dataset.task === "classification" ? "z" : "ŷ",
         onEdit: () => {},
       });
+      explorer.selectUnit({ layer: sizes.length - 2, out: 0 });
       const snapshot = explorer.snapshot();
       const palette = PALETTE_FOR(checkpoint, activation);
       const curves = parameterCurves(
@@ -1966,6 +2186,7 @@ describe("the panels at every selectable shape", () => {
         targetName: checkpoint.dataset.targetName,
         inputNames: checkpoint.dataset.inputNames,
       });
+      explorer.selectUnit({ layer: sizes.length - 2, out: 0 });
       inspector.render(explorer.snapshot(), null);
       expect(container.querySelectorAll("table.contributions tbody tr")).toHaveLength(
         sizes[sizes.length - 2],

@@ -147,6 +147,13 @@ const PANELS: PanelSpec[] = [
  * hidden layer to have thresholds.
  */
 const THRESHOLDS = "Thresholds";
+/**
+ * The network's own boxes that can go inert, named once because two places
+ * need them: the row that builds them, and the sync that greys them out.
+ */
+const INTERNAL = "Internal";
+const PARAMETERS = "Parameters";
+const GRAPH = "Graph";
 
 /** One checkpoint's explorer and views: everything a switch replaces. */
 interface Session {
@@ -210,13 +217,17 @@ async function start(): Promise<void> {
   // Off to begin with: the panel is there to be probed, and four hundred
   // dots answer the question before the student has asked it.
   let showSamples = false;
-  // Both on: the explorer is about the parameters, so it opens showing
-  // them. They are here to be put away by a reader who wants the shape of
-  // the network on its own, or wants the colours without the numbers over
-  // them — which is why these are the network panel's own controls rather
-  // than part of the row at the top.
-  let showValues = true;
+  // All on: the explorer is about the parameters, so it opens showing
+  // them, and showing the network they belong to. They are here to be put
+  // away by a reader who wants the shape of the network on its own, wants
+  // the colours without the numbers over them, or wants the network closed
+  // up into a box with only its two ends showing — which is why these are
+  // the network panel's own controls rather than part of the row at the top.
+  let showInputs = true;
+  let showInternal = true;
+  let showOutput = true;
   let showParameters = true;
+  let showGraph = true;
   // On as well, and for the same reason: the lines are where the first
   // hidden layer's units switch, which is the most direct thing the map can
   // say about the parameters. A reader who wants the surface alone turns
@@ -228,26 +239,67 @@ async function start(): Promise<void> {
   /** Which load is the current one: a superseded fetch must not mount. */
   let request = 0;
 
-  buildToggles(app.querySelector("#network-toggles")!, [
+  const networkToggles = buildToggles(app.querySelector("#network-toggles")!, [
+    // One box per family of node, because the numbers are read for
+    // different reasons: the inputs and the output are the function's two
+    // ends, the internal activations the working between them.
     [
-      "Values",
+      "Inputs",
       (next) => {
-        showValues = next;
+        showInputs = next;
         session?.render();
       },
     ],
     [
-      "Parameters",
+      INTERNAL,
+      (next) => {
+        showInternal = next;
+        session?.render();
+      },
+    ],
+    [
+      "Output",
+      (next) => {
+        showOutput = next;
+        session?.render();
+      },
+    ],
+    [
+      PARAMETERS,
       (next) => {
         showParameters = next;
         session?.render();
         // The display modes only switch what an edge's colour and width
         // show, so with the parameters off there is nothing for them to
         // switch: they are disabled in place rather than left live and inert.
-        controls.sync(mode, showSamples, showParameters);
+        syncNetworkControls();
+      },
+    ],
+    [
+      GRAPH,
+      (next) => {
+        showGraph = next;
+        session?.render();
+        syncNetworkControls();
       },
     ],
   ]);
+
+  /**
+   * What the network panel's controls have something to act on.
+   *
+   * With the graph closed there are no edges and no hidden units left, so
+   * the parameter switch, the mode buttons and the internal numbers are all
+   * pointing at something that is not on screen. They are greyed in place
+   * and left checked, the same treatment as the thresholds of a network with
+   * no hidden layer: a box that vanished would move the others out from
+   * under the pointer that had just used it, and one left live would lie.
+   */
+  function syncNetworkControls(): void {
+    networkToggles.setEnabled(INTERNAL, showGraph);
+    networkToggles.setEnabled(PARAMETERS, showGraph);
+    controls.sync(mode, showSamples, showParameters && showGraph);
+  }
 
   const inputToggles = buildToggles(app.querySelector("#input-toggles")!, [
     [
@@ -371,10 +423,12 @@ async function start(): Promise<void> {
       container: app.querySelector("#network")!,
       layerSizes: checkpoint.architecture.layerSizes,
       idPrefix: `nn-${checkpoint.checkpointId}`,
-      // An input node owns no parameters, so a click on one selects nothing
-      // and leaves the current unit alone: there is no way to deselect.
+      // Null included: a click that lands outside the nodes and edges --
+      // the figure's own background, or an input node, which owns no
+      // parameters -- clears the selection, which is a state like any
+      // other and the one the explorer opens in.
       onSelect: (unit) => {
-        if (unit) explorer.selectUnit(unit);
+        explorer.selectUnit(unit);
       },
     });
     const inputOutput = createInputOutputView({
@@ -471,7 +525,10 @@ async function start(): Promise<void> {
         mode,
         palette,
         showSamples,
-        showValues,
+        showInputs,
+        showInternal,
+        showOutput,
+        showGraph,
         showParameters,
       });
       tensors.render(snapshot);
@@ -498,7 +555,7 @@ async function start(): Promise<void> {
         ),
       });
       inspector.render(snapshot, explorer.lastEdit());
-      controls.sync(mode, showSamples, showParameters);
+      syncNetworkControls();
       app.querySelector("#provenance")!.textContent = describeProvenance(snapshot.provenance);
       app.querySelector("#subtitle")!.textContent =
         `${dataset.label} · ${dataset.description} · ` +
@@ -588,7 +645,8 @@ async function start(): Promise<void> {
 
 /** Standing instructions, printed under the panels and never updated. */
 const RESET_HINT =
-  "Drag in the map to probe. Click a node, or any edge into it, to select that unit.";
+  "Drag in the map to probe. Click a node, or any edge into it, to select " +
+  "that unit; click anywhere else in the network to select none.";
 
 /**
  * Where the explorer opens: the first dataset with one hidden layer at the
@@ -636,7 +694,12 @@ function buildControls(
   container: HTMLElement,
   handlers: ControlHandlers,
 ): {
-  sync: (mode: DisplayMode, showSamples: boolean, showParameters: boolean) => void;
+  /**
+   * `modesLive` is whether the edges are carrying a parameter at all: the
+   * parameters shown, on a graph that is drawn. Either switch off and the
+   * mode buttons have nothing to act on.
+   */
+  sync: (mode: DisplayMode, showSamples: boolean, modesLive: boolean) => void;
 } {
   const modes = document.createElement("div");
   modes.className = "control-group";
@@ -690,15 +753,16 @@ function buildControls(
   container.replaceChildren(modes, samplesGroup, actions, layout);
 
   return {
-    sync(mode, showSamples, showParameters) {
+    sync(mode, showSamples, modesLive) {
       for (const entry of modeButtons) {
         entry.button.setAttribute("aria-pressed", String(entry.id === mode));
-        // Nothing to switch while the edges carry no parameter: the group
-        // stays where it is, greyed, rather than disappearing from a row
-        // the reader has just learned the shape of.
-        entry.button.disabled = !showParameters;
+        // Nothing to switch while the edges carry no parameter -- or while
+        // there are no edges: the group stays where it is, greyed, rather
+        // than disappearing from a row the reader has just learned the
+        // shape of.
+        entry.button.disabled = !modesLive;
       }
-      modes.classList.toggle("is-inert", !showParameters);
+      modes.classList.toggle("is-inert", !modesLive);
       samples.setAttribute("aria-pressed", String(showSamples));
     },
   };
@@ -718,10 +782,10 @@ interface Toggles {
  * A panel's own boxes, over the figure they act on rather than in the row
  * at the top: they are about that one figure.
  *
- * The network's two — the numbers on the nodes, and the parameters the
- * colours stand for — are there to build the figure up: the shape of the
- * network first, then what the parameters do to it, then the numbers
- * themselves. The input panel's one puts the first hidden layer's
+ * The network's five — the numbers on each family of node, the parameters
+ * the colours stand for, and the graph itself — are there to build the
+ * figure up: the closed box first, then the shape of the network, then what
+ * the parameters do to it, then the numbers themselves. The input panel's one puts the first hidden layer's
  * thresholds over the map. Like the other display preferences they belong
  * to the reader and are held by the shell, so a checkpoint switch does not
  * quietly turn them back on.

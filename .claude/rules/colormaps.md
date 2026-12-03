@@ -13,16 +13,26 @@ Moved out of `CLAUDE.md` so it loads only with the files it governs.
 
 - **Two colour maps, one per family of quantity.** `view/colormap.ts` owns
   them: **param** (magenta/green) for weights and biases — every edge, and
-  the hidden nodes, which are filled by their bias while their number stays
+  every unit, filled by its bias while its number stays
   the activation; **output** (red/blue) for the prediction — the surface, the
-  slice backgrounds, the samples, the output node and the background of the
-  parameters-to-output plot. A single map across every quantity made each
+  slice backgrounds, the samples, the scale in the network panel's gutter and
+  the background of the parameters-to-output plot. A single map across every quantity made each
   panel look like the others and invited comparisons between unrelated
   numbers, so do not re-merge them. The inputs had a third map and no longer
   do: their axes carry their numbers, so input nodes are left unfilled and
   the two axes are plain label strips. Do not add it back without a use.
-  Within a family a colour means one number: the output node is the colour of
-  the surface under the probe. Each limit is a function of the parameters and
+  **Every colour in the network panel is a parameter colour**, the output
+  node included: it is a unit, so it wears its bias like the rest. Its fill
+  was the prediction once, which made the last node of the diagram the one
+  place where a colour was not a parameter — the `Parameters` box governed a
+  colour that was not one, and a reader had to be told that the final node's
+  magenta meant something else entirely. ŷ is the number printed on that
+  node, and the scale in the gutter beside it; that gutter is the only
+  output-family colour in the panel, which is what keeps the split legible.
+  Do not put the prediction back on the node.
+  Within a family a colour means one number: the surface under the probe,
+  the slice backgrounds and the gutter scale are the same red/blue at the
+  same ŷ. Each limit is a function of the parameters and
   the dataset alone, never of the probe, or dragging the probe would recolour
   the panel under it. The **output** limit is narrower than that, and
   `outputLimit` (`view/colormap.ts`) is the only place it is decided: for a

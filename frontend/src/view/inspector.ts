@@ -292,9 +292,23 @@ export function createInspector(options: InspectorOptions): Inspector {
 
   return {
     render(snapshot, edit) {
-      // Something is always selected, so there is no empty branch here.
+      // The prediction is about the whole network and is always there;
+      // the neuron panel is about one unit, so it empties with the
+      // selection -- title included, since "Neuron: layer 2, unit 0" over
+      // a blank panel would name a unit nothing else on screen marks.
       options.prediction.replaceChildren(predictionSection(snapshot, edit));
-      options.neuron.replaceChildren(neuronSection(snapshot, snapshot.selection));
+      const selection = snapshot.selection;
+      if (selection === null) {
+        options.setNeuronTitle("Neuron");
+        const message = document.createElement("p");
+        message.className = "panel-empty";
+        message.textContent =
+          "No unit selected. Click a node, or any edge into it, in the " +
+          "Network panel: its arithmetic is written out here, term by term.";
+        options.neuron.replaceChildren(message);
+        return;
+      }
+      options.neuron.replaceChildren(neuronSection(snapshot, selection));
     },
 
     destroy() {

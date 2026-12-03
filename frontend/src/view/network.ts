@@ -7,7 +7,12 @@
  */
 
 import { createDenseNetworkSvg, layoutDenseNetwork } from "nnet-svg";
-import type { EdgeRef, NodeRef } from "nnet-svg";
+import type {
+  DenseNetworkLayout,
+  EdgeRef,
+  LayoutNodeItem,
+  NodeRef,
+} from "nnet-svg";
 
 import type { Snapshot } from "../state.js";
 import { sameUnit, type UnitRef } from "../model/types.js";
@@ -24,11 +29,13 @@ import {
 } from "./adapter.js";
 
 /**
- * What the edges show. Node fills do not vary with it: a node is always
- * filled by what it owns -- an input by its value, a hidden unit by its
- * bias, the output by the prediction -- each on its own family's map (see
- * `./colormap.ts`). The number on a node is always its activation, so a
- * hidden unit shows its bias as colour and its activation as text.
+ * What the edges show. Node fills do not vary with it: a node is filled by
+ * the one parameter it owns, its bias, on the param map (see
+ * `./colormap.ts`) -- the output unit as much as a hidden one, since it is
+ * a unit like any other and its bias is a parameter like any other. The
+ * number on a node is always its activation, so a unit shows its bias as
+ * colour and its activation as text. An input owns no parameter and is
+ * left unfilled.
  */
 export type DisplayMode = "weights" | "contributions";
 
@@ -54,13 +61,19 @@ const PLAIN_EDGE_WIDTH = 3.6;
 
 /** The half of the legend that does not change with the mode. */
 export const NODE_LEGEND =
-  "Node fill: a hidden unit's bias, or ŷ at the output — two different " +
-  "colour maps; inputs are unfilled. Node text is always the activation. " +
-  "A dotted grey edge is too small for the scale to show. The two boxes " +
-  "above put the numbers and the parameters away: with Parameters off the " +
+  "Node fill is a unit's bias, the output unit's included — one map, the " +
+  "parameter one, for every colour in the diagram; an input owns no " +
+  "parameter and is unfilled. Node text is always the activation, so ŷ is " +
+  "the number on the output node rather than its colour. " +
+  "A dotted grey edge is too small for the scale to show. The boxes above " +
+  "put parts of the figure away. Inputs, Internal and Output each take the " +
+  "number off one family of nodes. With Parameters off the " +
   "diagram is the shape of the network and nothing else, every edge the " +
   "same grey and every node the same ink, which is what the edge and node " +
-  "colours are read against. With the samples " +
+  "colours are read against. With Graph off the edges and the hidden units " +
+  "close up into one box between the inputs and the output, so what is " +
+  "left is the network as a function of its inputs; the internal numbers " +
+  "go away with the units they belonged to. With the samples " +
   "shown and the probe on one of them, the output scale stands up in the " +
   "gutter on the right — the same red/blue scale the map and the slices " +
   "use — marked with the prediction on its left and that sample's target " +
@@ -74,8 +87,10 @@ export interface NetworkViewOptions {
   layerSizes: number[];
   /**
    * The unit the click landed on: a node's own unit, or the unit an edge
-   * feeds. Null for an input node, which owns no parameters — the one click
-   * that selects nothing, since there is no way to deselect.
+   * feeds. **Null clears the selection**, and a click that lands on
+   * anything else in the figure sends null — the panel's own background,
+   * the closed box, the output bar, and an input node, which owns no
+   * parameters and so selects none.
    */
   onSelect: (unit: UnitRef | null) => void;
   /** Scoped per instance so several explorers can share a page. */
@@ -95,8 +110,26 @@ export interface NetworkFrame {
    * gated on it as well as on the probe being a sample: see `outputBar`.
    */
   showSamples: boolean;
-  /** The number on each node, which is always its activation. */
-  showValues: boolean;
+  /**
+   * Which nodes carry their number. The number is always an activation --
+   * a bias is a colour, never a label -- so these are three cuts of one
+   * thing: the inputs, the hidden units, and the prediction. Three boxes
+   * rather than one because they are read for different reasons: the
+   * inputs and the output are the function's two ends, and the hidden
+   * activations are the working between them.
+   */
+  showInputs: boolean;
+  showInternal: boolean;
+  showOutput: boolean;
+  /**
+   * Whether the network itself is drawn. With it off the edges and the
+   * hidden units close up into one box spanning the gap between the input
+   * column and the output node, and the internal numbers go with the units
+   * they labelled -- a number floating on a closed box belongs to nothing
+   * the reader can see. What is left is the network as a function: these
+   * inputs, that output, and something in between.
+   */
+  showGraph: boolean;
   /**
    * Whether the parameters are shown at all: edge colour and width, and
    * the bias a hidden node is filled with. With them off the diagram is
@@ -151,10 +184,10 @@ const OUTLINE_WIDTH = 1;
  * how far a marker reaches past it, then where the rotated label sits.
  *
  * Its middle is the frame's middle, which is also the output node's own
- * row, so the zero of the scale is level with the node whose value it
+ * row, so the zero of the scale is level with the node whose number it
  * reads. The strip is drawn as a stack of bands rather than as an SVG
  * gradient, because each band can then be a `color-mix` of the theme's own
- * tokens -- the same colour the node and the surface get -- and a theme
+ * tokens -- the same colour the surface and the slices get -- and a theme
  * change repaints it with no re-render.
  */
 const BAR = {
@@ -178,6 +211,20 @@ const BAR_LABEL_X = BAR.x + BAR.width + MARKER + 9;
  */
 const BAR_LABEL_HALF = 20;
 
+/**
+ * The closed box: how far its own labels sit in from its two vertical
+ * edges.
+ *
+ * "Inputs" reads up the inside of the left edge and "Output" up the inside
+ * of the right one, so the box says which way the function runs without a
+ * number on it anywhere. Well inside, not against the edge: the node
+ * numbers are centred on discs the box reaches to, so each of them
+ * overruns the edge nearest it by a few units -- most visibly the output's,
+ * which is the longest. The inset clears that overrun *and* half the
+ * label's own height, which is what a rotated word occupies across the box.
+ */
+const BLOCK_LABEL_INSET = 30;
+
 export function createNetworkView(options: NetworkViewOptions): NetworkView {
   const { container, layerSizes, onSelect, idPrefix } = options;
   // Pure geometry, no DOM: the selection outline and the click targets are
@@ -186,11 +233,26 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
   let root: SVGSVGElement | null = null;
 
   const lastLayer = layerSizes.length - 1;
+  /** Where the closed box sits when the graph is put away. */
+  const block = closedBox(layout, lastLayer);
 
   function render(snapshot: Snapshot, frame: NetworkFrame): void {
-    const { mode, palette, showSamples, showValues, showParameters } = frame;
+    const {
+      mode,
+      palette,
+      showSamples,
+      showInputs,
+      showInternal,
+      showOutput,
+      showGraph,
+      showParameters,
+    } = frame;
     const { parameters, trace, selection } = snapshot;
-    /** One unit is selected: its node, and every edge feeding that node. */
+    /**
+     * One unit is selected: its node, and every edge feeding that node.
+     * Nothing matches while the selection is empty, so the diagram draws
+     * with no ring and no rails.
+     */
     const isSelectedUnit = (unit: UnitRef | null) =>
       unit !== null && sameUnit(unit, selection);
     // Contributions are still a parameter-family quantity -- an edge is an
@@ -202,7 +264,30 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
       "param",
     );
 
-    /** What a node owns, which is not what it displays. */
+    /**
+     * Whether this node shows its number. The hidden units lose theirs
+     * with the graph, since the box that replaces them is not a place to
+     * put an activation.
+     */
+    const showsValue = (layerIndex: number): boolean =>
+      layerIndex === 0
+        ? showInputs
+        : layerIndex === lastLayer
+          ? showOutput
+          : showGraph && showInternal;
+
+    /**
+     * What a node owns, which is not what it displays: its bias.
+     *
+     * The output unit included. Its fill used to be the prediction, on the
+     * output map, which made the last node the one place in the diagram
+     * where a colour was not a parameter -- so `Parameters` governed a
+     * colour that was not one, and the reader had to know that the final
+     * node's magenta meant something else entirely. ŷ is on that node
+     * already, as its number, and on the scale in the gutter beside it;
+     * what was missing was the output unit's own bias, a parameter the
+     * explorer lets you edit like any other.
+     */
     function nodeFill(node: NodeRef): string {
       // With the parameters off, a node is a node: the diagram is the
       // shape of the network and nothing on it stands for a number.
@@ -210,9 +295,6 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
       // An input owns nothing the network chose: its value is a coordinate,
       // and the plot axes carry those. It is left unfilled.
       if (node.layerIndex === 0) return "var(--surface)";
-      if (node.layerIndex === lastLayer) {
-        return palette.output.css(trace.act[lastLayer][node.nodeIndex]);
-      }
       const bias = nodeBias(parameters, node);
       return bias === null ? "var(--surface)" : palette.param.css(bias);
     }
@@ -223,9 +305,11 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
       idPrefix,
       classPrefix: "dn",
       title: "Dense neural network",
-      desc:
-        `A ${layerSizes.join("-")} network. Select a node, or any edge into ` +
-        "it, to work on that unit: its bias and every weight feeding it.",
+      desc: showGraph
+        ? `A ${layerSizes.join("-")} network. Select a node, or any edge into ` +
+          "it, to work on that unit: its bias and every weight feeding it."
+        : `A ${layerSizes.join("-")} network drawn closed: its inputs and its ` +
+          "output, with one box in place of the edges and the hidden units.",
       // Always the activation: the bias is the colour, not the number.
       nodeValue: (node: NodeRef) => trace.act[node.layerIndex]?.[node.nodeIndex],
       edgeValue: (edge: EdgeRef) =>
@@ -282,7 +366,9 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
       // can still put the numbers away, which is a different thing from
       // their never having been offered.
       nodeLabel: (node) =>
-        !showValues || node.value === undefined ? null : format(node.value),
+        !showsValue(node.layerIndex) || node.value === undefined
+          ? null
+          : format(node.value),
       // With the parameters off every node is a solid ink disc, and the
       // ordinary label — ink, haloed in the panel's colour — is unreadable
       // on one. `is-plain` knocks it out instead (see styles.css). The
@@ -309,15 +395,17 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
       `0 0 ${VIEW_BOX.width} ${VIEW_BOX.height}`,
     );
 
-    svg.addEventListener("click", handleActivate);
-    svg.addEventListener("keydown", handleKey);
-    decorate(
-      svg,
-      snapshot,
-      mode,
-      mode === "contributions" ? contributionScale : palette.param,
-      showParameters,
-    );
+    if (showGraph) {
+      decorate(
+        svg,
+        snapshot,
+        mode,
+        mode === "contributions" ? contributionScale : palette.param,
+        showParameters,
+      );
+    } else {
+      closeUp(svg);
+    }
     outputBar(svg, snapshot, palette.output, showSamples);
 
     container.replaceChildren(svg);
@@ -387,15 +475,89 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
   }
 
   /**
+   * The network closed up: one box in place of the edges and the hidden
+   * units, from the right edge of the input column to the left edge of the
+   * output node.
+   *
+   * The two switches above this one take things off the diagram; this one
+   * takes the diagram away and leaves the function -- these inputs, that
+   * output, and something in between -- which is the picture every panel
+   * but this one is already drawing. So it is also the honest form of the
+   * question the explorer asks: what the box does to a number is what the
+   * other panels are showing, and opening it is what this panel adds.
+   *
+   * An outline with a light fill rather than a solid block, because a mass
+   * of ink between the nodes would read as a thing in the figure rather
+   * than as a part of it left closed; "Inputs" and "Output" read up the
+   * inside of its two vertical edges, so it says which way the function
+   * runs with no number on it anywhere.
+   *
+   * It is drawn under the renderer's label layer, so the input and output
+   * numbers stay legible where the box overruns their discs, and it takes
+   * no pointer events (styles.css): the output node is still clickable
+   * through the half of it the box covers.
+   */
+  function closeUp(svg: SVGSVGElement): void {
+    svg.querySelector(".dn-edges")?.remove();
+    // Every item the renderer draws carries its layer index -- an ellipsis
+    // glyph as much as a node -- so this empties the hidden columns
+    // whatever they happen to be made of.
+    for (const item of Array.from(
+      svg.querySelectorAll<SVGElement>(".dn-items > [data-layer-index]"),
+    )) {
+      const layer = Number(item.getAttribute("data-layer-index"));
+      if (layer > 0 && layer < lastLayer) item.remove();
+    }
+
+    const group = document.createElementNS(SVG, "g");
+    group.setAttribute("class", "closed-network");
+    group.setAttribute("role", "img");
+    group.setAttribute(
+      "aria-label",
+      `the network closed: ${layerSizes.join("-")}, with one box in place of ` +
+        "the edges and the hidden units",
+    );
+    const rect = document.createElementNS(SVG, "rect");
+    rect.setAttribute("x", block.x.toFixed(2));
+    rect.setAttribute("y", block.y.toFixed(2));
+    rect.setAttribute("width", block.width.toFixed(2));
+    rect.setAttribute("height", block.height.toFixed(2));
+    rect.setAttribute("class", "network-block");
+    const middle = block.y + block.height / 2;
+    group.append(
+      rect,
+      rotatedLabel(
+        "Inputs",
+        block.x + BLOCK_LABEL_INSET,
+        middle,
+        "network-block-label",
+      ),
+      rotatedLabel(
+        "Output",
+        block.x + block.width - BLOCK_LABEL_INSET,
+        middle,
+        "network-block-label",
+      ),
+    );
+
+    const labels = svg.querySelector(".dn-labels");
+    if (labels) svg.insertBefore(group, labels);
+    else svg.append(group);
+  }
+
+  /**
    * The output scale stood up in the right-hand gutter, with the prediction
    * marked on its left and the probed sample's target on its right.
    *
-   * The output node is already the prediction -- its fill and its badge --
-   * and the bar is the axis that fill came off, so the two numbers the loss
-   * is made of are a pair of marks on one scale rather than two printed
-   * numbers the reader has to relate. Which is also why the bar is this
-   * panel's and not the inputs panel's: the comparison belongs where the
-   * prediction is produced.
+   * The output node already carries the prediction, as its number, and the
+   * bar is the axis that number lives on -- the same red/blue scale the
+   * map and the slices are drawn on -- so the two numbers the loss is made
+   * of are a pair of marks on one scale rather than two printed numbers
+   * the reader has to relate. Which is also why the bar is this panel's
+   * and not the inputs panel's: the comparison belongs where the
+   * prediction is produced. It is the only output-family colour in the
+   * panel, and that is the point of it: the nodes and edges are the
+   * parameters, the gutter is the output, and nothing is both.
    *
    * Drawn only when the samples are visible AND the probe is on one of
    * them, which is both of the conditions the reader can see. A target
@@ -523,6 +685,10 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
   /**
    * `undefined` for a click that missed everything, as distinct from `null`
    * for an input node, which is a hit on something that owns no parameters.
+   *
+   * The two part company only on the keyboard: a click on either clears the
+   * selection, while a key press on something that is not a node or an edge
+   * is not aimed at the figure at all and is left alone.
    */
   function unitFromTarget(target: EventTarget | null): UnitRef | null | undefined {
     if (!(target instanceof Element)) return undefined;
@@ -537,12 +703,24 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
     return nodeUnit({ layerIndex: Number(a), nodeIndex: Number(b) });
   }
 
+  /**
+   * A click anywhere in the figure. On a node or an edge it selects that
+   * unit; anywhere else -- the panel's own background, the closed box, the
+   * output bar, an input node -- it clears the selection. That is why the
+   * listener is on the container rather than on the SVG: the drawing is
+   * centred in whatever height the panel has, and the blank room above and
+   * below it is as much "outside the nodes" as the blank room beside them.
+   */
   function handleActivate(event: Event): void {
-    const unit = unitFromTarget(event.target);
-    if (unit === undefined) return;
-    onSelect(unit);
+    onSelect(unitFromTarget(event.target) ?? null);
   }
 
+  /**
+   * Enter or space on a focused node or edge. Unlike a click this does not
+   * clear: the only things that take focus here are the nodes and the
+   * edges, so a key press that reaches anything else was not aimed at the
+   * figure.
+   */
   function handleKey(event: KeyboardEvent): void {
     if (event.key !== "Enter" && event.key !== " ") return;
     const unit = unitFromTarget(event.target);
@@ -551,6 +729,9 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
     onSelect(unit);
   }
 
+  container.addEventListener("click", handleActivate);
+  container.addEventListener("keydown", handleKey);
+
   return {
     render,
     svg: () => {
@@ -558,8 +739,8 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
       return root;
     },
     destroy() {
-      root?.removeEventListener("click", handleActivate);
-      root?.removeEventListener("keydown", handleKey);
+      container.removeEventListener("click", handleActivate);
+      container.removeEventListener("keydown", handleKey);
       container.replaceChildren();
       root = null;
     },
@@ -581,13 +762,18 @@ export function format(value: number | null | undefined): string {
  * The same device as the tensor panel's row labels, for the same reason: a
  * horizontal word here would need a gutter wider than the thing it names.
  */
-function rotatedLabel(text: string, x: number, y: number): SVGElement {
+function rotatedLabel(
+  text: string,
+  x: number,
+  y: number,
+  className = "output-bar-label",
+): SVGElement {
   const node = document.createElementNS(SVG, "text");
   node.setAttribute("x", x.toFixed(2));
   node.setAttribute("y", y.toFixed(2));
   node.setAttribute("text-anchor", "middle");
   node.setAttribute("transform", `rotate(-90 ${x.toFixed(2)} ${y.toFixed(2)})`);
-  node.setAttribute("class", "output-bar-label");
+  node.setAttribute("class", className);
   node.textContent = text;
   return node;
 }
@@ -623,4 +809,41 @@ function setLine(line: SVGElement, edge: Segment): void {
   line.setAttribute("y1", edge.y1.toFixed(2));
   line.setAttribute("x2", edge.x2.toFixed(2));
   line.setAttribute("y2", edge.y2.toFixed(2));
+}
+
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Where the closed box goes, measured off the same layout the renderer
+ * draws from: across the gap between the input column and the output node,
+ * and tall enough to cover every node in the diagram.
+ *
+ * Every node, not every hidden node: a linear model is 2-1 and has no
+ * hidden layer at all -- the catalog has four of those -- so the only rows
+ * there are to measure are the ones the box does not stand in for. Half
+ * the node stroke as well as the radius, or the box would stop just inside
+ * the outline of the discs it reaches to.
+ */
+function closedBox(layout: DenseNetworkLayout, lastLayer: number): Box {
+  const nodes = layout.items.filter(
+    (item): item is LayoutNodeItem => item.kind === "node",
+  );
+  const reach = layout.nodeRadius + layout.nodeStrokeWidth / 2;
+  const column = (layer: number) =>
+    nodes.filter((node) => node.layerIndex === layer).map((node) => node.x);
+  const left = Math.max(...column(0)) + reach;
+  const right = Math.min(...column(lastLayer)) - reach;
+  const rows = nodes.map((node) => node.y);
+  const top = Math.min(...rows) - reach;
+  return {
+    x: left,
+    y: top,
+    width: right - left,
+    height: Math.max(...rows) + reach - top,
+  };
 }

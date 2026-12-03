@@ -174,7 +174,13 @@ export interface UnitRef {
   out: number;
 }
 
-export function sameUnit(a: UnitRef, b: UnitRef): boolean {
+/**
+ * Null-tolerant, because nothing selected is a state the UI can be in:
+ * two empty selections are the same selection, and an empty one is never
+ * the same as a unit.
+ */
+export function sameUnit(a: UnitRef | null, b: UnitRef | null): boolean {
+  if (a === null || b === null) return a === b;
   return a.layer === b.layer && a.out === b.out;
 }
 
@@ -192,11 +198,16 @@ export function inUnit(ref: ParameterRef, unit: UnitRef): boolean {
  * each incoming weight by source index. Source index 0 is the top node of
  * the previous layer in the network diagram (nnet-svg lays a layer out in
  * index order, downward), so this is top-to-bottom as drawn.
+ *
+ * No unit selected means no parameters, which is what empties the panels
+ * that are about one unit. The callers then have one thing to test — the
+ * list — rather than the selection and the list both.
  */
 export function unitParameters(
   parameters: LayerParameters[],
-  unit: UnitRef,
+  unit: UnitRef | null,
 ): ParameterRef[] {
+  if (unit === null) return [];
   const refs: ParameterRef[] = [{ kind: "bias", layer: unit.layer, out: unit.out }];
   const row = parameters[unit.layer]?.W[unit.out] ?? [];
   row.forEach((_, input) => {

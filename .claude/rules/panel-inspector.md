@@ -23,6 +23,13 @@ and the contributions table is `width: auto`. The inspector row is a wrapping
 flex row of content-width panels, not equal columns: the neuron panel needs
 the room its plot takes and the prediction readouts do not.
 
+Of the two, only the neuron panel is about a unit, so it is the only one
+that empties: with nothing selected it is one line of text (`.panel-empty`)
+and its **title drops back to "Neuron"**, because a panel still titled
+"Neuron: layer 2, unit 0" over a blank body would name a unit that nothing
+else on screen marks. "Prediction and loss" is about the whole network and
+is always there.
+
 The line under the panels is standing instructions only. It used to
 announce each edit (`W[0][2][0]: -0.642 → -0.645`); an edit's before and
 after are already in the slider's readout and in the predicted-vs-actual

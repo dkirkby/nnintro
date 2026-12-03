@@ -65,7 +65,11 @@ export function createTensorsView(options: { container: HTMLElement }): TensorsV
       const columns = layer.b.length;
       const rows = rowsOf(layer);
       const width = columns * CELL;
-      const selected = snapshot.selection.layer === index ? snapshot.selection.out : null;
+      // Null while nothing is selected, which draws the tensors with no
+      // band: the same "no unit" state the other panels take.
+      const selection = snapshot.selection;
+      const selected =
+        selection !== null && selection.layer === index ? selection.out : null;
 
       // The band first, so it sits behind the dots and the frames.
       if (selected !== null) {

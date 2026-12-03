@@ -142,7 +142,22 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
   name.className = "param-axis-name";
   bar.append(low, name, high);
 
-  container.replaceChildren(grid);
+  /**
+   * What the panel is while nothing is selected.
+   *
+   * Every mark in here is about one unit -- the curves, the dots, the
+   * sliders -- so with no unit there is nothing to draw and a plot of the
+   * prediction alone would be a different panel wearing this one's frame.
+   * The line says where the selection is made, since the panel it names is
+   * the only way to fill this one.
+   */
+  const empty = document.createElement("p");
+  empty.className = "panel-empty";
+  empty.textContent =
+    "No unit selected. Click a node, or any edge into it, in the Network " +
+    "panel: this panel then sweeps that unit's parameters, one curve each.";
+
+  container.replaceChildren(empty);
 
   /**
    * Rebuilt only when the selected unit's parameters change, so dragging a
@@ -191,6 +206,20 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
 
   function render(snapshot: Snapshot, frame: ParamSpaceFrame): void {
     const { curves, paramScale: scale, outputScale, outputLimit, showSamples } = frame;
+    const selection = snapshot.selection;
+
+    if (selection === null) {
+      // The sliders go with the unit they edited: leaving them behind
+      // would leave live controls for parameters nothing on screen names.
+      rowsFor([]);
+      container.replaceChildren(empty);
+      legend.textContent =
+        "One curve per parameter of the selected unit, and one slider each " +
+        "— so this panel is empty until a unit is selected. Click a node, " +
+        "or any edge into it, in the Network panel.";
+      return;
+    }
+    container.replaceChildren(grid);
 
     // The background is the output scale over the axis this plot actually
     // spans, which is taller than that scale's own limit; values past it
@@ -306,7 +335,7 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
     svg.replaceChildren(...marks);
     svg.setAttribute(
       "aria-label",
-      `${curves.length} parameters of ${describeUnit(snapshot.selection)} swept ` +
+      `${curves.length} parameters of ${describeUnit(selection)} swept ` +
         `one at a time; every curve passes through ${outputName} = ` +
         `${format(snapshot.trace.output)} at its current value.` +
         (marked === null
@@ -359,7 +388,7 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
     }
 
     legend.textContent =
-      `Each line is one parameter of ${describeUnit(snapshot.selection)} — its ` +
+      `Each line is one parameter of ${describeUnit(selection)} — its ` +
       `bias b and the weights wᵢ feeding it — swept across the scale above, ` +
       `everything else held. Drag a slider to edit that parameter and move ` +
       `its dot along its own curve; every other curve moves too, since they ` +
