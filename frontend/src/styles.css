@@ -305,6 +305,14 @@ h2.has-help { display: flex; align-items: center; gap: 8px; }
   border: 1px solid var(--line);
   border-radius: 8px;
 }
+/* With the slices put away the map takes the whole figure: their tracks
+   collapse rather than their elements merely going invisible, which would
+   leave the map in a corner of a grid sized for three plots. The tracks
+   stay in place (a 0 is still a track), so every grid-area below still
+   names the cell it did. */
+.io-grid.is-map-only { grid-template-columns: 0 12px 4fr; grid-template-rows: auto 12px 0; }
+.io-grid.is-map-only .io-slice { display: none; }
+
 .io-slice-x2 { grid-area: 1 / 1; }
 .io-slice-x1 { grid-area: 3 / 3; aspect-ratio: 4 / 1; }
 .axis-strip-y { grid-area: 1 / 2; }

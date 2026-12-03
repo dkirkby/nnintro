@@ -535,6 +535,7 @@ describe("the input \u2192 output panel", () => {
       palette: PALETTE,
       showSamples,
       thresholds: thresholdLines(snapshot.parameters, CHECKPOINT.dataset.domain),
+      showSlices: true,
       showThresholds: true,
     };
   }
@@ -572,6 +573,27 @@ describe("the input \u2192 output panel", () => {
     expect(container.querySelectorAll(".io-slice-x2 .crosshair")).toHaveLength(1);
     expect(container.querySelector(".probe")).toBeNull();
     expect(container.querySelector(".sensitivity-arrow")).toBeNull();
+  });
+
+  it("PUTS THE SLICES AWAY and gives the map the whole figure", () => {
+    view.render(explorer.snapshot(), frame());
+    expect(container.querySelectorAll(".io-slice-x1 .slice-curve")).toHaveLength(1);
+    expect(container.querySelectorAll(".io-slice-x2 .slice-curve")).toHaveLength(1);
+
+    view.render(explorer.snapshot(), { ...frame(), showSlices: false });
+    // The grid's own tracks collapse (styles.css), so the map is not left
+    // in a corner of a grid still sized for three plots.
+    expect(container.querySelector(".io-grid")!.classList).toContain("is-map-only");
+    // The map is untouched: this box is about the slices and nothing else.
+    expect(container.querySelectorAll(".io-marks .crosshair")).toHaveLength(2);
+    expect(container.querySelectorAll(".io-marks .map-threshold").length)
+      .toBeGreaterThan(0);
+
+    // And it comes back whole, since a toggle is a render.
+    view.render(explorer.snapshot(), frame());
+    expect(container.querySelector(".io-grid")!.classList).not.toContain("is-map-only");
+    expect(container.querySelectorAll(".io-slice-x1 .slice-curve")).toHaveLength(1);
+    expect(container.querySelectorAll(".io-slice-x2 .slice-curve")).toHaveLength(1);
   });
 
   it("DRAWS THE TWO INPUT AXES through the origin, under everything else", () => {
@@ -1627,6 +1649,7 @@ describe("a classifier's panels", () => {
         snapshot.parameters,
         CLASSIFIER_CHECKPOINT.dataset.domain,
       ),
+      showSlices: true,
       showThresholds: true,
     });
 
@@ -1674,6 +1697,7 @@ describe("the samples on the map", () => {
       palette: PALETTE,
       showSamples: true,
       thresholds: thresholdLines(snapshot.parameters, CHECKPOINT.dataset.domain),
+      showSlices: true,
       showThresholds: true,
     });
 
@@ -1772,6 +1796,7 @@ describe("snapping the probe onto a sample", () => {
       palette: PALETTE,
       showSamples,
       thresholds: thresholdLines(snapshot.parameters, domain),
+      showSlices: true,
       showThresholds: true,
     };
   }

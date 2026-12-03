@@ -35,6 +35,20 @@ activations rather than inputs, so its zero set is a folded curve rather
 than a line, and the output's own zero is the prediction, which the map
 already draws as a colour.
 
+The panel's **`Slices` box** puts both slices away, leaving the map with
+the whole figure. What is left is ŷ over both inputs with nothing holding
+either of them fixed — the panel's first reading, before "and along one
+line through the probe?" has been asked — and the map grows into the room,
+which is the other reason to reach for it. The slices' own **grid tracks
+collapse** (`.io-grid.is-map-only`), rather than their elements merely
+going invisible: a grid still sized for three plots would leave the map in
+a corner of it. The tracks are set to 0 rather than removed, so every
+`grid-area` still names the cell it did. The map, its two axis strips, the
+thresholds, the samples and the crosshairs are untouched: this box is
+about the slices and nothing else. Nothing is drawn into a hidden slice,
+and nothing needs to be — a toggle is a render, so they fill the moment
+they come back.
+
 Training and held-out samples are drawn **alike**: the split is a number in
 "Prediction and loss", not a glyph to decode. No checkpoint in this catalog
 can show a gap the map would explain — the two regression generators are

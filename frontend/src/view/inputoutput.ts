@@ -60,6 +60,13 @@ export interface InputOutputFrame {
   surface: Surface;
   /** One slice per input, in axis order. */
   slices: Slice[];
+  /**
+   * Whether the two slices are drawn at all. With them off the map keeps
+   * the whole figure, and what is left is ŷ over both inputs with nothing
+   * holding one of them fixed -- the panel's own first reading, before the
+   * question "and along one line through it?" has been asked.
+   */
+  showSlices: boolean;
   palette: Palette;
   showSamples: boolean;
   /** Where each first-hidden-layer unit switches; empty if there is none. */
@@ -197,8 +204,19 @@ export function createInputOutputView(options: InputOutputOptions): InputOutputV
   }
 
   function render(snapshot: Snapshot, frame: InputOutputFrame): void {
-    const { surface, slices, palette, showSamples, thresholds, showThresholds } = frame;
+    const {
+      surface,
+      slices,
+      showSlices,
+      palette,
+      showSamples,
+      thresholds,
+      showThresholds,
+    } = frame;
     samplesVisible = showSamples;
+    // The slices' own grid tracks collapse with them (styles.css), so the
+    // map takes the whole figure rather than leaving a gap where they were.
+    grid.classList.toggle("is-map-only", !showSlices);
     drawSurface(surface, palette.output);
 
     const px = toPixelX(snapshot.x[0]);
@@ -263,6 +281,10 @@ export function createInputOutputView(options: InputOutputOptions): InputOutputV
           ? ""
           : ` On sample ${probed}, whose target is ${dataset.samples.y[probed]}.`),
     );
+
+    // Nothing to draw into a track that is not there. The next render
+    // after they come back fills them, since a toggle is a render.
+    if (!showSlices) return;
 
     below.draw({
       slice: slices[0],

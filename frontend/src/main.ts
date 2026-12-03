@@ -147,6 +147,7 @@ const PANELS: PanelSpec[] = [
  * hidden layer to have thresholds.
  */
 const THRESHOLDS = "Thresholds";
+const SLICES = "Slices";
 /**
  * The network's own boxes that can go inert, named once because two places
  * need them: the row that builds them, and the sync that greys them out.
@@ -233,6 +234,10 @@ async function start(): Promise<void> {
   // say about the parameters. A reader who wants the surface alone turns
   // them off.
   let showThresholds = true;
+  // And the two slices, which are the panel's second reading: ŷ along one
+  // line through the probe, with the other input held. A reader who wants
+  // the map alone — or the room to make it bigger — puts them away.
+  let showSlices = true;
 
   let session: Session | null = null;
   let selection: Selection = openingSelection(index);
@@ -302,6 +307,13 @@ async function start(): Promise<void> {
   }
 
   const inputToggles = buildToggles(app.querySelector("#input-toggles")!, [
+    [
+      SLICES,
+      (next) => {
+        showSlices = next;
+        session?.render();
+      },
+    ],
     [
       THRESHOLDS,
       (next) => {
@@ -535,6 +547,7 @@ async function start(): Promise<void> {
       inputOutput.render(snapshot, {
         surface,
         slices,
+        showSlices,
         palette,
         showSamples,
         thresholds,
@@ -565,11 +578,15 @@ async function start(): Promise<void> {
       legends.network.textContent =
         `${DISPLAY_MODES.find((entry) => entry.id === mode)!.legend} ${NODE_LEGEND}`;
       legends.inputs.textContent =
-        `Drag anywhere in the map to move the probe. The slices hold the ` +
-        `other input where it is: left, ${dataset.inputNames[1]} varies at ` +
-        `${dataset.inputNames[0]} = ${format(snapshot.x[0])}; below, ` +
-        `${dataset.inputNames[0]} varies at ${dataset.inputNames[1]} = ` +
-        `${format(snapshot.x[1])}. Slice height and background are the same ` +
+        `Drag anywhere in the map to move the probe. ` +
+        (showSlices
+          ? `The slices hold the ` +
+            `other input where it is: left, ${dataset.inputNames[1]} varies at ` +
+            `${dataset.inputNames[0]} = ${format(snapshot.x[0])}; below, ` +
+            `${dataset.inputNames[0]} varies at ${dataset.inputNames[1]} = ` +
+            `${format(snapshot.x[1])}. Slice height and background are the same `
+          : `The two slices through the probe are put away, so the map has ` +
+            `the figure to itself; its colours are the `) +
         `±${palette.output.limit} ${isClassifier ? "logit" : "output"} scale` +
         (isClassifier
           ? `, fitted to this network's own range.`
