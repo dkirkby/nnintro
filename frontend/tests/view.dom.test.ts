@@ -2553,10 +2553,42 @@ describe("the parameters → loss panel", () => {
     // rounding is part of what is being checked.
     expect(drawn).toBeCloseTo(slope, 4);
 
-    // Centred on the dot, so it is a statement about where the parameter is.
+    // Centred on the dot, so it is a statement about where the parameter
+    // is. Each endpoint is written at two decimals, so their midpoint can
+    // sit half of one of those off the dot -- call it one, since halving
+    // two rounded decimals lands on the boundary in binary.
     const dot = container.querySelector(".param-dot")!;
-    expect((x0 + x1) / 2).toBeCloseTo(Number(dot.getAttribute("cx")), 6);
-    expect((y0 + y1) / 2).toBeCloseTo(Number(dot.getAttribute("cy")), 6);
+    expect(Math.abs((x0 + x1) / 2 - Number(dot.getAttribute("cx")))).toBeLessThanOrEqual(0.01);
+    expect(Math.abs((y0 + y1) / 2 - Number(dot.getAttribute("cy")))).toBeLessThanOrEqual(0.01);
+  });
+
+  it("DRAWS THE TANGENT AT ONE LENGTH, whatever the slope or the axis", () => {
+    // Walk the bias across its range: the gradient changes sign and
+    // magnitude, and the fitted loss axis moves with it. The drawn
+    // segment must not change length while any of that happens -- it
+    // rotates about the dot instead.
+    explorer.selectUnit(WEIGHT_UNIT);
+    active = { kind: "bias", layer: 0, out: 1 };
+    const lengths: number[] = [];
+    const slopes: number[] = [];
+    for (const value of [-1.6, -0.4, 0.3, 0.9, 1.8]) {
+      explorer.setParameter(active, value);
+      draw();
+      const tangent = container.querySelector(".loss-tangent")!;
+      const dx =
+        Number(tangent.getAttribute("x2")) - Number(tangent.getAttribute("x1"));
+      const dy =
+        Number(tangent.getAttribute("y2")) - Number(tangent.getAttribute("y1"));
+      lengths.push(Math.hypot(dx, dy));
+      slopes.push(readParameter(explorer.snapshot().train.gradient, active));
+    }
+    // The gradient really did vary over that walk, including in sign.
+    expect(Math.max(...slopes)).toBeGreaterThan(0);
+    expect(Math.min(...slopes)).toBeLessThan(0);
+    expect(Math.max(...slopes.map(Math.abs)) / Math.min(...slopes.map(Math.abs)))
+      .toBeGreaterThan(3);
+    // The length did not: 2 * TANGENT_HALF, to the endpoints' rounding.
+    for (const length of lengths) expect(length).toBeCloseTo(42, 1);
   });
 
   it("KEEPS A ZERO LOSS OFF THE FRAME, so a fitted model's dot is whole", () => {

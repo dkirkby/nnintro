@@ -56,17 +56,17 @@ const DOT_RADIUS = 3.5;
 const ZERO_FLOOR = DOT_RADIUS + 1.5;
 
 /**
- * Half the tangent's length along the parameter axis, as a fraction of
- * that axis.
+ * Half the tangent's drawn length, in plot units -- along the segment
+ * itself, not along either axis.
  *
  * Long enough to read a slope off and short enough to stay a local claim:
  * a tangent drawn right across the plot would look like a second curve,
- * and the approximation it stands for is only good near the dot.
+ * and the approximation it stands for is only good near the dot. The plot
+ * scales uniformly (see view/plotbox.ts), so a fixed length here is a
+ * fixed length on screen, the same for every parameter, every slope and
+ * every axis the sweeps happen to fit.
  */
-const TANGENT_HALF = 0.14;
-
-/** The shortest a steep tangent is allowed to be shrunk to, same units. */
-const TANGENT_MIN = 0.02;
+const TANGENT_HALF = 21;
 
 export interface ParamLossView {
   render(snapshot: Snapshot, frame: ParamLossFrame): void;
@@ -281,19 +281,21 @@ export function createParamLossView(options: ParamLossOptions): ParamLossView {
     if (current) draw(current, true);
 
     // The tangent, under the dot that anchors it: ∂L/∂θ drawn at the one
-    // place it is a true statement about the curve.
+    // place it is a true statement about the curve. ∂L/∂θ is in loss per
+    // parameter unit; what is drawn is in plot units, and the two axes
+    // are scaled by quite different amounts, so the slope is converted
+    // once here rather than by mapping two data points through toX/toY.
+    // The y term is negative because the axis points up and y points down.
     if (current && frame.slope !== null && Number.isFinite(frame.slope) && level !== null) {
-      const segment = tangent(current.current, current.loss, frame.slope, scale.limit, limit);
+      const perParameter = PLOT.width / (2 * scale.limit);
+      const perLoss = floor / limit;
+      const segment = tangent(
+        toX(current.current),
+        toY(current.loss),
+        (-frame.slope * perLoss) / perParameter,
+      );
       if (segment) {
-        marks.push(
-          line(
-            toX(segment.x0),
-            toY(segment.y0),
-            toX(segment.x1),
-            toY(segment.y1),
-            "loss-tangent",
-          ),
-        );
+        marks.push(line(segment.x0, segment.y0, segment.x1, segment.y1, "loss-tangent"));
       }
     }
 
@@ -432,30 +434,33 @@ function round(value: number): number {
 }
 
 /**
- * A tangent segment through (x, y) with the given slope, shortened until
- * both ends are inside the plot.
+ * A tangent segment of fixed length through (x, y), all in plot units,
+ * at the given gradient in those same units.
  *
- * A steep gradient would otherwise send the line far outside the frame,
- * where it reads as an arrow pointing offstage rather than as the local
- * approximation it is. Halving the length rather than clipping it keeps
- * the dot in the middle of what is drawn, so the segment stays symmetric
- * about the point it is a statement about.
+ * **The length is the same whatever the gradient**: the segment rotates
+ * about the dot rather than growing out of the frame, which is what makes
+ * it read as one mark that turns with the slope. Walking a fixed distance
+ * along the parameter axis instead -- which is what this used to do --
+ * stretched the drawn line by sqrt(1 + m²), so the tangent grew and shrank
+ * as a parameter was dragged, and again whenever the fitted loss axis
+ * moved under it. It had to be halved repeatedly to keep it in the frame,
+ * which only made its length say less.
+ *
+ * A steep one can now run past the top or the foot of the frame, where the
+ * SVG clips it. That is the honest picture: the dot stays in the middle of
+ * what is drawn, so the part still showing is still symmetric about the
+ * point the tangent is a statement about.
  */
 function tangent(
   x: number,
   y: number,
-  slope: number,
-  xLimit: number,
-  yLimit: number,
+  gradient: number,
 ): { x0: number; y0: number; x1: number; y1: number } | null {
-  if (!Number.isFinite(y)) return null;
-  let half = TANGENT_HALF * xLimit;
-  while (half > TANGENT_MIN * xLimit) {
-    const rise = slope * half;
-    if (y - rise >= 0 && y - rise <= yLimit && y + rise >= 0 && y + rise <= yLimit) break;
-    half /= 2;
-  }
-  return { x0: x - half, y0: y - slope * half, x1: x + half, y1: y + slope * half };
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(gradient)) return null;
+  // The unit vector along the segment, times the half-length we want.
+  const run = TANGENT_HALF / Math.hypot(1, gradient);
+  const rise = gradient * run;
+  return { x0: x - run, y0: y - rise, x1: x + run, y1: y + rise };
 }
 
 function clamp(value: number, low: number, high: number): number {

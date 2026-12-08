@@ -49,9 +49,21 @@ a quantity on either scale.
 `∂L/∂θ` read off `snapshot.train.gradient` — the gradient of the mean, never
 an average of per-example gradient magnitudes (PLAN.md section 5), and the
 *same number* `gradientStep` descends, so the tangent predicts the move the
-button makes. It is shortened by halving until both ends are inside the
-frame, so a steep gradient reads as a local claim rather than an arrow
-pointing offstage, and it stays centred on the dot.
+button makes.
+
+**It is drawn at one length, whatever the slope**: a fixed distance along
+the segment itself, in plot units, so it rotates about the dot rather than
+growing. The slope is converted into plot units once (`∂L/∂θ` is loss per
+parameter unit, and the two axes are scaled by quite different amounts)
+and the segment is laid out along that direction. Walking a fixed distance
+along the *parameter* axis instead — the first version — stretched the
+drawn line by `sqrt(1 + m²)`, so it grew and shrank as the parameter was
+dragged and again whenever the fitted loss axis moved under it, which made
+its length look like it meant something. It then had to be halved
+repeatedly to stay in the frame, which made the length say even less. A
+steep one now runs past the top or the foot and the SVG clips it; the dot
+stays in the middle of what is drawn, so what is left showing is still
+symmetric about the point the tangent is a statement about.
 
 **The loss axis is linear and starts at zero, and there is no option.** A
 straight line drawn on a log axis is not the derivative of anything: the
