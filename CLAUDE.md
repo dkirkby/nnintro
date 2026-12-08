@@ -46,8 +46,8 @@ loaded, read it first.
 | `session-and-catalog.md` | `main.ts`'s shell/session split, `view/selector.ts`, `model/catalog.ts` |
 | `panel-inputs-output.md` | `view/inputoutput.ts`, `model/thresholds.ts`, `model/surface.ts` — the shared axes, the thresholds, probe snapping |
 | `panel-network.md` | `view/network.ts`, `view/adapter.ts` — the five toggles (the closed box among them), the output scale gutter, edge visibility, the selection hairline |
-| `panel-paramspace.md` | `view/paramspace.ts`, `model/curves.ts` — the sweeps, and the output bar opened out |
-| `panel-paramloss.md` | `view/paramloss.ts`, `model/curves.ts` — the loss sweeps, the tangent, and the gradient step |
+| `panel-paramspace.md` | `view/paramspace.ts`, `view/plotbox.ts`, `model/curves.ts` — the sweeps, and the output bar opened out |
+| `panel-paramloss.md` | `view/paramloss.ts`, `view/plotbox.ts`, `model/curves.ts` — the loss sweeps, the tangent, and the gradient step |
 | `panel-tensors-and-help.md` | `view/tensors.ts`, `view/help.ts` |
 | `panel-inspector.md` | `view/inspector.ts` (the neuron panel; "Prediction and loss" is gone) |
 | `colormaps.md` | `view/colormap.ts` — the two maps, each limit, and what a classifier reads differently |
@@ -175,6 +175,9 @@ asset contract and the golden probes) → `cli.py` (`train`/`publish`/`verify`).
   not either parameter panel's: `view/paramspace.ts` owns the sliders and
   reports the gesture, `main.ts` holds the answer, and both panels get it
   back in their frames so they ink the same curve.
+- `view/plotbox.ts` sizes both parameter plots, and is the only thing
+  that decides how tall either draws: the two panels share a width by
+  sharing a CSS grid, and share a height rule by sharing this.
 - `view/layout.ts` is the workspace's geometry and has no DOM at all, the
   same split as `model/` against `view/`: what pushes what is arithmetic,
   and `view/workspace.ts` turns it into elements and gestures.

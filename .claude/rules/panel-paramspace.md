@@ -1,6 +1,7 @@
 ---
 paths:
   - frontend/src/view/paramspace.ts
+  - frontend/src/view/plotbox.ts
   - frontend/src/model/curves.ts
   - frontend/tests/curves.test.ts
 ---
@@ -26,13 +27,33 @@ check that the panel is right, and what `tests/view.dom.test.ts` asserts,
 one curve at a time. "Under the hand" is a pointer **press** or keyboard
 focus, tracked separately: Safari does not focus a range input when it is
 clicked, so focus alone would never light anything up there, and a keyboard
-user never presses a pointer at all. Let go and click elsewhere and the
-panel goes back to all grey, which is its resting state.
+user never presses a pointer at all.
+
+**Letting go does not put the plot back to all grey.** The mark is sticky:
+`refresh()` reports a parameter being picked up and *never reports a
+release*, so the curve stays in ink until another parameter is picked up.
+Everything a reader does next blurs the slider — reading the number, moving
+to the loss panel, pressing STEP, changing η — and a plot that went grey on
+each of those would answer the question and then rub it out. What drops it
+is the shell, in `main.ts`'s `onSelect`: a different unit's parameters are
+not the ones the reader had hold of, and the curves they named are gone.
+All grey is therefore the *opening* state, not a resting state returned to.
 
 The parameter colour bar is that panel's x axis, its background is the
 output scale stood up (so a curve's height and the colour behind it are the
 same number), and the plot, the bar and every slider share one grid column
-so all of them are the same axis. Those sliders are now the only way
+so all of them are the same axis. **`.param-editor` and `.loss-editor` are
+one rule in `styles.css`** — three columns, a gutter either side of the
+axis — so the two panels' plots are the same width at the same panel width
+and a reader can read straight down from a curve to its loss. Nothing may
+be put between the plot and the panel's edge: the per-parameter readouts
+were a fourth column there, which made the right margin twice the left and
+this panel's plot narrower than its twin's. They are a single wrapping line
+under the sliders now (`.param-values`), each one named (`b = 0.287`),
+which costs no width. The rows are placed by hand
+(`row.name.style.gridRow`): the figure and the bar are pinned to the middle
+column, which leaves empty cells beside them for auto-placement to drop a
+row name into, halfway up the plot. Those sliders are now the only way
 to edit a parameter: the inspector's parameter table and its per-parameter
 restore button are **removed**, so values beyond the ends of that axis are
 unreachable until something replaces them.

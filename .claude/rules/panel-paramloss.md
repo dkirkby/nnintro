@@ -1,6 +1,7 @@
 ---
 paths:
   - frontend/src/view/paramloss.ts
+  - frontend/src/view/plotbox.ts
   - frontend/src/model/curves.ts
   - frontend/tests/curves.test.ts
 ---
@@ -29,7 +30,20 @@ step descends. A probe drag must not change anything in this panel, and
 panel's.** The parameter being worked is reported by `view/paramspace.ts`
 (whose sliders it is) to the shell, and handed to both panels in their
 frames. Neither panel keeps its own idea of it: they ink the same parameter
-from the same gesture, so one of them cannot be the one that knows.
+from the same gesture, so one of them cannot be the one that knows. That
+mark is **sticky** — see `panel-paramspace.md` — and this panel is most of
+the reason why: STEP and the learning-rate radios live here, and pressing
+one of them blurs the slider over there. A mark that let go on a blur would
+clear the tangent at the very moment the reader asked what the step was
+going to do.
+
+**The tangent is amber (`--construction`), and that is the point of it.**
+It is the only line in either panel that is not a measurement: the curves
+are the loss, the tangent is a *claim about* the loss, and at the dot it
+lies along the curve, so in the same black it read as a thickening of the
+curve rather than as something else. Amber is clear of both colour maps —
+param's magenta/green and output's red/blue — so it cannot be mistaken for
+a quantity on either scale.
 
 **The tangent is what this panel adds.** Through the dot, at the slope
 `∂L/∂θ` read off `snapshot.train.gradient` — the gradient of the mean, never
@@ -46,7 +60,11 @@ claims, and that is only true on a linear axis. Do not add a log toggle
 without first deciding what happens to the tangent. The top is fitted to
 the sweeps with 5% headroom, on the same ladder as every other fitted axis;
 non-finite values are left out of the fit and dropped from the curves
-rather than allowed to take the axis to infinity.
+rather than allowed to take the axis to infinity. **Zero is drawn a dot's
+radius above the foot of the frame**, not on it: a checkpoint that fits its
+own generator sits at a loss of 1e-33, which is zero as far as the axis is
+concerned, and a dot centred on the bottom edge would have half of itself
+clipped away just when the reader has found the minimum.
 
 **STEP and the learning rate are always live**, including with nothing
 selected and the plot empty, because a gradient step moves every parameter
@@ -59,6 +77,23 @@ met. Do not add a clamp, a line search or a "safe" ceiling.
 
 ## Invariants that are easy to break
 
+- **Both plots size themselves, and the SVG must stay out of flow.**
+  `view/plotbox.ts` is the one place that decides: the x axis is a fixed
+  300 units wide (it is the parameter scale), and the *height* of the
+  `viewBox` is set from the shape of the box CSS gave the figure, so the
+  drawing fills the room at a uniform scale instead of being stretched or
+  clipped. `.param-plot` is `position: absolute; inset: 0` for a reason
+  that is invisible until it is undone: an SVG with a `viewBox` has an
+  intrinsic aspect ratio, so in flow its height is a function of the
+  `viewBox` — which is a function of its height. The two chase each other,
+  the plot grows past its panel and the panel scrolls. Out of flow it
+  contributes no height, the grid row decides, and the drawing follows.
+  The flex chain from the panel body through each view's mount div
+  (`.param-host`) to the grid has to be unbroken, or the figure falls back
+  to its 104px floor in a panel with room to spare. There is no
+  `ResizeObserver` in jsdom, so in tests both plots keep
+  `DEFAULT_PLOT_HEIGHT` — which is what every geometric assertion in
+  `tests/view.dom.test.ts` is written against.
 - **The loss sweeps are the most expensive thing in the app, by two orders
   of magnitude.** Every other curve is one forward pass per point; these
   are one pass over the whole training split per point per parameter.

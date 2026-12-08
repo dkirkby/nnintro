@@ -39,9 +39,21 @@ import {
 import type { Snapshot } from "../state.js";
 import { gradientBar, type ColorScale } from "./colormap.js";
 import { format } from "./network.js";
+import { DEFAULT_PLOT_HEIGHT, observePlotBox, PLOT_WIDTH } from "./plotbox.js";
 
 const SVG = "http://www.w3.org/2000/svg";
-const PLOT = { width: 300, height: 140 };
+const PLOT = { width: PLOT_WIDTH };
+
+/**
+ * How far above the frame's foot a loss of zero is drawn, in plot units.
+ *
+ * The axis starts at zero and a well-fitted model sits *at* zero, so the
+ * dot would be drawn centred on the bottom edge and half of it clipped
+ * away. The floor is lifted by a dot's radius and its outline instead, so
+ * the zero line is still the zero line and the dot on it is whole.
+ */
+const DOT_RADIUS = 3.5;
+const ZERO_FLOOR = DOT_RADIUS + 1.5;
 
 /**
  * Half the tangent's length along the parameter axis, as a fraction of
@@ -92,11 +104,18 @@ export function createParamLossView(options: ParamLossOptions): ParamLossView {
 
   const wrap = document.createElement("div");
   wrap.className = "loss-editor";
+  // The panel's body, this div and the grid are one flex chain, so the
+  // figure can take the height the rows below it leave (see styles.css).
+  container.classList.add("param-host");
 
   const svg = document.createElementNS(SVG, "svg");
-  svg.setAttribute("viewBox", `0 0 ${PLOT.width} ${PLOT.height}`);
   svg.setAttribute("class", "param-plot loss-plot");
   svg.setAttribute("role", "img");
+
+  /** How tall to draw, in plot units: the shape of the box CSS gave us. */
+  let height = DEFAULT_PLOT_HEIGHT;
+  /** The last thing drawn, so a change of box can be redrawn at once. */
+  let last: { snapshot: Snapshot; frame: ParamLossFrame } | null = null;
 
   const bar = document.createElement("div");
   bar.className = "param-axis";
@@ -125,11 +144,19 @@ export function createParamLossView(options: ParamLossOptions): ParamLossView {
 
   const figure = document.createElement("div");
   figure.className = "loss-figure";
+  const unobserve = observePlotBox(figure, (next) => {
+    if (next === height) return;
+    height = next;
+    if (last) render(last.snapshot, last.frame);
+  });
 
   // The controls, which are about the whole network and are therefore
   // always live: a step moves every parameter, selected or not.
   const controls = document.createElement("div");
   controls.className = "loss-controls";
+  // Row 3, under the figure and the colour bar: the grid places by hand,
+  // since the two above it are pinned to the middle column.
+  controls.style.gridRow = "3";
 
   const step = document.createElement("button");
   step.type = "button";
@@ -168,7 +195,11 @@ export function createParamLossView(options: ParamLossOptions): ParamLossView {
   });
 
   controls.append(step, rateGroup);
-  wrap.append(figure, controls);
+  // The bar is a row of the grid, not a child of the figure: the plot
+  // fills the figure out of flow (see styles.css), so anything else in
+  // there would be drawn underneath it.
+  bar.style.gridRow = "2";
+  wrap.append(figure, bar, controls);
   container.replaceChildren(wrap);
 
   let eta = rates[0];
@@ -178,6 +209,8 @@ export function createParamLossView(options: ParamLossOptions): ParamLossView {
   }
 
   function render(snapshot: Snapshot, frame: ParamLossFrame): void {
+    last = { snapshot, frame };
+    svg.setAttribute("viewBox", `0 0 ${PLOT.width} ${height}`);
     const { curves, paramScale: scale } = frame;
     eta = frame.eta;
     for (const radio of radios) radio.input.checked = radio.rate === frame.eta;
@@ -185,6 +218,8 @@ export function createParamLossView(options: ParamLossOptions): ParamLossView {
     const selection = snapshot.selection;
     if (selection === null || curves.length === 0) {
       if (empty.parentNode !== figure) figure.replaceChildren(empty);
+      // No plot, so no axis for one: the colour bar IS the plot's x axis.
+      bar.hidden = true;
       legend.textContent =
         "The training loss as one parameter of the selected unit is swept, " +
         "one curve each — so this panel's plot is empty until a unit is " +
@@ -193,7 +228,8 @@ export function createParamLossView(options: ParamLossOptions): ParamLossView {
       stepLabel(snapshot);
       return;
     }
-    if (svg.parentNode !== figure) figure.replaceChildren(svg, bar);
+    if (svg.parentNode !== figure) figure.replaceChildren(svg);
+    bar.hidden = false;
 
     const active = frame.active === null ? null : describeParameter(frame.active);
     const current = curves.find((curve) => describeParameter(curve.ref) === active) ?? null;
@@ -206,12 +242,14 @@ export function createParamLossView(options: ParamLossOptions): ParamLossView {
     const limit = niceTop(curves);
 
     const toX = (value: number) => ((value + scale.limit) / (2 * scale.limit)) * PLOT.width;
-    const toY = (value: number) =>
-      PLOT.height - (Math.max(0, Math.min(1, value / limit)) * PLOT.height);
+    // Zero sits a dot's radius above the foot of the frame, so a model
+    // that fits exactly still has a whole dot on the line.
+    const floor = height - ZERO_FLOOR;
+    const toY = (value: number) => floor - Math.max(0, Math.min(1, value / limit)) * floor;
 
     const marks: SVGElement[] = [];
     const zero = toX(0);
-    marks.push(line(zero, 0, zero, PLOT.height, "param-zero"));
+    marks.push(line(zero, 0, zero, height, "param-zero"));
 
     // The loss as it stands. Every curve passes through it at its own
     // current value, so each dot would land on this line — the same
@@ -263,19 +301,19 @@ export function createParamLossView(options: ParamLossOptions): ParamLossView {
       const dot = document.createElementNS(SVG, "circle");
       dot.setAttribute("cx", toX(current.current).toFixed(2));
       dot.setAttribute("cy", toY(current.loss).toFixed(2));
-      dot.setAttribute("r", "3.5");
+      dot.setAttribute("r", String(DOT_RADIUS));
       dot.setAttribute("class", "param-dot");
       dot.setAttribute("data-param", describeParameter(current.ref));
       marks.push(dot);
 
       // Above the dot where there is room under it, below where there is
       // not: the loss line can sit hard against either edge of the frame.
-      const roomAbove = toY(current.loss) > PLOT.height / 2;
+      const roomAbove = toY(current.loss) > height / 2;
       const symbol = document.createElementNS(SVG, "text");
       symbol.setAttribute("x", clamp(toX(current.current), 9, PLOT.width - 9).toFixed(2));
       symbol.setAttribute(
         "y",
-        clamp(roomAbove ? toY(current.loss) - 7 : toY(current.loss) + 14, 20, PLOT.height - 4)
+        clamp(roomAbove ? toY(current.loss) - 7 : toY(current.loss) + 14, 20, height - 4)
           .toFixed(2),
       );
       symbol.setAttribute("text-anchor", "middle");
@@ -295,14 +333,14 @@ export function createParamLossView(options: ParamLossOptions): ParamLossView {
     marks.push(top);
     const foot = document.createElementNS(SVG, "text");
     foot.setAttribute("x", "3");
-    foot.setAttribute("y", String(PLOT.height - 3));
+    foot.setAttribute("y", String(height - 3));
     foot.setAttribute("class", "slice-tick");
     foot.textContent = "0";
     marks.push(foot);
 
     const label = document.createElementNS(SVG, "text");
     label.setAttribute("x", String(PLOT.width - 3));
-    label.setAttribute("y", level !== null && level < PLOT.height / 2 ? "133" : "11");
+    label.setAttribute("y", level !== null && level < height / 2 ? String(height - 7) : "11");
     label.setAttribute("text-anchor", "end");
     label.setAttribute("class", "slice-tick");
     label.textContent = `L = ${format(curves[0].loss)}`;
@@ -354,6 +392,8 @@ export function createParamLossView(options: ParamLossOptions): ParamLossView {
     render,
     destroy() {
       step.removeEventListener("click", onStepClick);
+      last = null;
+      unobserve();
       container.replaceChildren();
     },
   };

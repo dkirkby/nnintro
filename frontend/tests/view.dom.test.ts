@@ -892,6 +892,8 @@ describe("the parameters → output panel", () => {
    * to play the shell's part and re-render.
    */
   let active: ParameterRef | null = null;
+  /** Everything the panel reported, so "never reports a release" is testable. */
+  let reports: (ParameterRef | null)[] = [];
 
   /** Exactly what `main.ts` hands the panel: the selected unit's sweeps. */
   function frame(showSamples = false) {
@@ -948,6 +950,7 @@ describe("the parameters → output panel", () => {
     explorer.selectUnit(OUTPUT_UNIT);
     edited = null;
     active = null;
+    reports = [];
     view = createParamSpaceView({
       container,
       legend: document.createElement("p"),
@@ -958,6 +961,7 @@ describe("the parameters → output panel", () => {
       },
       // The shell's part: hold what the panel reports and render it back.
       onActive: (ref) => {
+        reports.push(ref);
         active = ref;
         view.render(explorer.snapshot(), frame());
       },
@@ -1008,9 +1012,24 @@ describe("the parameters → output panel", () => {
       release();
     }
 
-    // Let go and the claim goes with it.
+    // Letting go does NOT put the plot back to all grey: the reader is
+    // still working that parameter, and the next thing they reach for is
+    // as likely to be STEP or a learning rate (which blur the slider) as
+    // another slider. The mark is sticky, and the panel says so by never
+    // reporting a release at all.
+    expect(reports).not.toContain(null);
+    expect(
+      Array.from(container.querySelectorAll(".param-curve.is-current")).map((node) =>
+        node.getAttribute("data-param"),
+      ),
+    ).toEqual(["W[0][1][1]"]);
+    expect(container.querySelectorAll(".param-dot")).toHaveLength(1);
+
+    // It is the shell that drops it, when the parameters it named are
+    // gone: this panel's own job is only to say what was picked up.
+    active = null;
+    view.render(explorer.snapshot(), frame());
     expect(container.querySelectorAll(".param-curve.is-current")).toHaveLength(0);
-    expect(container.querySelectorAll(".param-dot")).toHaveLength(0);
   });
 
   it("KEEPS THE SLIDER IN THE DOCUMENT ACROSS AN EDIT, so a drag survives it", () => {
@@ -2516,11 +2535,16 @@ describe("the parameters → loss panel", () => {
     const x1 = Number(tangent.getAttribute("x2"));
     const y1 = Number(tangent.getAttribute("y2"));
 
-    // Back out of the plot's own units: x spans ±limit over 300, y spans
-    // 0..top over 140 with zero at the FOOT, so dy/dx picks up a minus.
+    // Back out of the plot's own units. x spans ±limit over 300. y runs
+    // from the axis top at y = 0 down to a loss of zero at a FOOT that is
+    // lifted a dot's radius off the frame, so rather than assume where
+    // that foot is, read it off the level line whose loss is known.
     const top = Number(container.querySelectorAll(".slice-tick")[0].textContent);
+    const here = explorer.snapshot().train.meanLoss;
+    const foot = Number(container.querySelector(".loss-level")!.getAttribute("y1")) /
+      (1 - here / top);
     const perX = (2 * PALETTE.param.limit) / 300;
-    const perY = top / 140;
+    const perY = top / foot;
     const drawn = -((y1 - y0) * perY) / ((x1 - x0) * perX);
     const slope = readParameter(explorer.snapshot().train.gradient, active);
     // Four places, not more: the endpoints are written to the SVG at two
@@ -2533,6 +2557,27 @@ describe("the parameters → loss panel", () => {
     const dot = container.querySelector(".param-dot")!;
     expect((x0 + x1) / 2).toBeCloseTo(Number(dot.getAttribute("cx")), 6);
     expect((y0 + y1) / 2).toBeCloseTo(Number(dot.getAttribute("cy")), 6);
+  });
+
+  it("KEEPS A ZERO LOSS OFF THE FRAME, so a fitted model's dot is whole", () => {
+    // This checkpoint fits its own generator to 1e-33, which is zero as
+    // far as the axis is concerned: without a floor the dot would be
+    // centred on the bottom edge with half of it outside the plot.
+    explorer.selectUnit(WEIGHT_UNIT);
+    active = unitParameters(explorer.snapshot().parameters, WEIGHT_UNIT)[0];
+    draw();
+    expect(explorer.snapshot().train.meanLoss).toBeLessThan(1e-12);
+
+    const dot = container.querySelector(".param-dot")!;
+    const cy = Number(dot.getAttribute("cy"));
+    const r = Number(dot.getAttribute("r"));
+    // Inside the frame by its whole radius, and still *at* the foot
+    // rather than floating somewhere up the axis.
+    expect(cy + r).toBeLessThanOrEqual(140);
+    expect(cy).toBeGreaterThan(140 - 3 * r);
+    // And the line it sits on is the same level, as always.
+    expect(Number(container.querySelector(".loss-level")!.getAttribute("y1")))
+      .toBeCloseTo(cy, 6);
   });
 
   it("STEPS AT THE CHOSEN η, and the radio is the only thing that chooses", () => {

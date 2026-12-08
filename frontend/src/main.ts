@@ -31,6 +31,7 @@ import { thresholdLines } from "./model/thresholds.js";
 import {
   describeUnit,
   readParameter,
+  sameUnit,
   unitParameters,
   type Checkpoint,
   type LayerParameters,
@@ -136,7 +137,11 @@ const PANELS: PanelSpec[] = [
     id: "paramloss",
     title: "Parameters \u2192 loss",
     rect: { x: 0, y: 48, w: 5, h: 22 },
-    limits: { minW: 3, maxW: 12, minH: 10, maxH: 60 },
+    // 16 rows of 16px is what the plot's own floor, the colour bar, STEP
+    // and the learning rates come to: below it the controls would go
+    // under the fold, and the one panel whose contents never change with
+    // the selection has no excuse for that.
+    limits: { minW: 3, maxW: 12, minH: 16, maxH: 60 },
     body: `
       <div id="param-loss"></div>
       <p class="legend" id="loss-legend"></p>
@@ -472,6 +477,11 @@ async function start(): Promise<void> {
       // parameters -- clears the selection, which is a state like any
       // other and the one the explorer opens in.
       onSelect: (unit) => {
+        // The mark on the parameter being worked is sticky — letting a
+        // slider go, or clicking STEP, leaves it where it was — so this
+        // is what drops it: another unit's parameters are not the ones
+        // the reader had hold of.
+        if (!sameUnit(unit, explorer.snapshot().selection)) active = null;
         explorer.selectUnit(unit);
       },
     });

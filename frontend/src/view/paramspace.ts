@@ -49,9 +49,10 @@ import {
 import type { Snapshot } from "../state.js";
 import { gradientBar, type ColorScale } from "./colormap.js";
 import { format } from "./network.js";
+import { DEFAULT_PLOT_HEIGHT, observePlotBox, PLOT_WIDTH } from "./plotbox.js";
 
 const SVG = "http://www.w3.org/2000/svg";
-const PLOT = { width: 300, height: 140 };
+const PLOT = { width: PLOT_WIDTH };
 /**
  * How far a level's rotated name may be pulled back from an end of the
  * axis, as a fraction of the plot's height.
@@ -133,17 +134,29 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
   // column: the axis is shared, not merely similar.
   const grid = document.createElement("div");
   grid.className = "param-editor";
+  // The panel's body, this div and the grid are one flex chain, so the
+  // figure can take the height the rows below it leave (see styles.css).
+  container.classList.add("param-host");
 
   const svg = document.createElementNS(SVG, "svg");
-  svg.setAttribute("viewBox", `0 0 ${PLOT.width} ${PLOT.height}`);
   svg.setAttribute("class", "param-plot");
   svg.setAttribute("role", "img");
+
+  /** How tall to draw, in plot units: the shape of the box CSS gave us. */
+  let height = DEFAULT_PLOT_HEIGHT;
+  /** The last thing drawn, so a change of box can be redrawn at once. */
+  let last: { snapshot: Snapshot; frame: ParamSpaceFrame } | null = null;
 
   // The plot and the two marks that flank it. The marks are positioned
   // against this wrapper and overhang it, so the plot keeps the whole grid
   // column and the axis stays shared with the bar and the sliders.
   const figure = document.createElement("div");
   figure.className = "param-figure";
+  const unobserve = observePlotBox(figure, (next) => {
+    if (next === height) return;
+    height = next;
+    if (last) render(last.snapshot, last.frame);
+  });
   const predictionMark = marker("is-prediction");
   const targetMark = marker("is-target");
   // Each triangle says what its level is, as the output bar's "target"
@@ -155,6 +168,16 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
   const targetLabel = levelLabel("is-target", "target");
   targetLabel.hidden = true;
   figure.append(svg, predictionMark, targetMark, outputLabel, targetLabel);
+
+  /**
+   * Every parameter's value, on one line under the sliders.
+   *
+   * Not a column beside them: a column there sits between the plot and
+   * the panel's edge, which made the right margin twice the left and the
+   * plot narrower than the loss panel's. Down here it costs no width.
+   */
+  const values = document.createElement("div");
+  values.className = "param-values";
 
   const bar = document.createElement("div");
   bar.className = "param-axis";
@@ -206,9 +229,18 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
   /** What was last reported, so a gesture that changes nothing is silent. */
   let reported: string | null = null;
 
+  /**
+   * Report the parameter being worked — and **never report letting go**.
+   *
+   * Releasing a slider, or clicking STEP or a learning-rate radio, blurs
+   * it; the reader is still working that parameter and both plots should
+   * still say which one it is. So the mark is sticky: it moves when
+   * another parameter is picked up and is dropped only by the shell, when
+   * the selected unit changes and these parameters no longer exist.
+   */
   function refresh(): void {
     const next = held ?? focused;
-    if (next === reported) return;
+    if (next === null || next === reported) return;
     reported = next;
     onActive(rows.find((row) => row.key === next)?.ref ?? null);
   }
@@ -266,6 +298,11 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
   function rowsFor(refs: ParameterRef[]): SliderRow[] {
     const wanted = refs.map(describeParameter).join("|");
     if (rows.map((row) => row.key).join("|") === wanted) return rows;
+    // A different unit's parameters: whatever was being worked is gone,
+    // so the next press on any of these rows is news again.
+    held = null;
+    focused = null;
+    reported = null;
     for (const row of rows) {
       for (const [type, handler] of LISTENERS) {
         row.slider.removeEventListener(type, handler);
@@ -291,15 +328,29 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
 
       return { ref, key, name: label, slider, readout };
     });
+    // Placed by hand, row by row. The figure and the bar are pinned to
+    // the middle column, which leaves empty cells beside them that
+    // auto-placed names and sliders drop into -- a row name floating
+    // halfway up the plot is what that looks like.
+    rows.forEach((row, index) => {
+      const line = String(3 + index);
+      row.name.style.gridRow = line;
+      row.slider.style.gridRow = line;
+    });
+    values.style.gridRow = String(3 + rows.length);
     grid.replaceChildren(
       figure,
       bar,
-      ...rows.flatMap((row) => [row.name, row.slider, row.readout]),
+      ...rows.flatMap((row) => [row.name, row.slider]),
+      values,
     );
+    values.replaceChildren(...rows.map((row) => row.readout));
     return rows;
   }
 
   function render(snapshot: Snapshot, frame: ParamSpaceFrame): void {
+    last = { snapshot, frame };
+    svg.setAttribute("viewBox", `0 0 ${PLOT.width} ${height}`);
     const { curves, paramScale: scale, outputScale, outputLimit, showSamples } = frame;
     const active = frame.active === null ? null : describeParameter(frame.active);
     const selection = snapshot.selection;
@@ -324,12 +375,11 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
 
     const toX = (value: number) => ((value + scale.limit) / (2 * scale.limit)) * PLOT.width;
     const toY = (value: number) =>
-      PLOT.height / 2 -
-      (Math.max(-1, Math.min(1, value / outputLimit)) * PLOT.height) / 2;
+      height / 2 - (Math.max(-1, Math.min(1, value / outputLimit)) * height) / 2;
 
     const marks: SVGElement[] = [];
     const zero = toX(0);
-    marks.push(line(zero, 0, zero, PLOT.height, "param-zero"));
+    marks.push(line(zero, 0, zero, height, "param-zero"));
 
     // The current output: every dot sits on it, which is the panel's one
     // structural claim and the quickest way to see a bug here. A hairline,
@@ -406,12 +456,12 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
     }
     // The output line can sit anywhere, including hard against an edge, so
     // the symbols take the roomier side of it and the ŷ label the other.
-    const roomAbove = level > PLOT.height / 2;
+    const roomAbove = level > height / 2;
     // Clear of the two value ticks, which own the left edge of the top and
     // bottom rows: a symbol for a parameter sitting at the end of the axis
     // would otherwise be drawn straight through one.
-    const symbolY = clamp(roomAbove ? level - 7 : level + 14, 20, PLOT.height - 14);
-    const labelY = clamp(roomAbove ? level + 14 : level - 6, 10, PLOT.height - 4);
+    const symbolY = clamp(roomAbove ? level - 7 : level + 14, 20, height - 14);
+    const labelY = clamp(roomAbove ? level + 14 : level - 6, 10, height - 4);
 
     if (current) {
       // Beside the dot, which is on the output line, so the symbol sits at
@@ -464,18 +514,18 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
     // The two marks beside the plot, each on its own level. Percentages of
     // the plot's height, so they follow it as the panel is resized without
     // anything being measured.
-    place(predictionMark, level);
+    place(predictionMark, level, height);
     // Pulled back from the ends, like the target's: the word is longer
     // than the triangle it names, and the triangle is not moved.
-    place(outputLabel, clampLabel(level));
+    place(outputLabel, clampLabel(level, height), height);
     predictionMark.title = `${outputName} = ${format(snapshot.trace.output)}`;
     targetMark.hidden = targetLevel === null;
     targetLabel.hidden = targetLevel === null;
     if (targetLevel !== null && marked !== null) {
-      place(targetMark, targetLevel);
+      place(targetMark, targetLevel, height);
       // Pulled back from the ends, where the word would otherwise hang
       // past the axis it names; its marker stays where it belongs.
-      place(targetLabel, clampLabel(targetLevel));
+      place(targetLabel, clampLabel(targetLevel, height), height);
       targetMark.title = isClassifier
         ? `target class ${format(marked)}`
         : `target ${format(marked)}`;
@@ -501,7 +551,9 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
       if (held !== row.key && document.activeElement !== row.slider) {
         row.slider.value = String(curve.current);
       }
-      row.readout.textContent = format(curve.current);
+      // Named, since the readouts are a line of their own now rather than
+      // a cell beside the slider they belong to.
+      row.readout.textContent = `${parameterSymbol(row.ref)} = ${format(curve.current)}`;
     }
 
     legend.textContent =
@@ -532,6 +584,8 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
         }
       }
       rows = [];
+      last = null;
+      unobserve();
       container.replaceChildren();
     },
   };
@@ -571,8 +625,8 @@ function levelLabel(className: string, text: string): HTMLElement {
 }
 
 /** Where a level's label may sit: its own level, held off either end. */
-function clampLabel(y: number): number {
-  return clamp(y, LABEL_HALF * PLOT.height, (1 - LABEL_HALF) * PLOT.height);
+function clampLabel(y: number, height: number): number {
+  return clamp(y, LABEL_HALF * height, (1 - LABEL_HALF) * height);
 }
 
 /** One of the triangles flanking the plot: ink, and a tooltip of its own. */
@@ -584,8 +638,8 @@ function marker(className: string): HTMLElement {
 }
 
 /** Put a mark at a level of the plot, in the plot's own units. */
-function place(node: HTMLElement, y: number): void {
-  node.style.top = `${((y / PLOT.height) * 100).toFixed(3)}%`;
+function place(node: HTMLElement, y: number, height: number): void {
+  node.style.top = `${((y / height) * 100).toFixed(3)}%`;
 }
 
 function line(x1: number, y1: number, x2: number, y2: number, className: string): SVGElement {

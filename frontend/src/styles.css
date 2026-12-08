@@ -21,6 +21,10 @@
      which is near the surface colour through the middle, so a line as pale
      as a border would vanish exactly where the curves crowd together. */
   --curve-idle: oklch(72% 0.012 250);
+  /* The tangent, and anything else drawn as a construction rather than as
+     a value. Amber: clear of the param map's magenta/green and the output
+     map's red/blue, so it cannot be read as either quantity. */
+  --construction: oklch(62% 0.16 75);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -37,6 +41,7 @@
     --accent: oklch(75% 0.15 160);
     --blocked: oklch(45% 0.02 250);
     --curve-idle: oklch(48% 0.012 250);
+    --construction: oklch(78% 0.15 80);
   }
 }
 
@@ -53,6 +58,7 @@
   --accent: oklch(75% 0.15 160);
   --blocked: oklch(45% 0.02 250);
   --curve-idle: oklch(48% 0.012 250);
+  --construction: oklch(78% 0.15 80);
 }
 
 * { box-sizing: border-box; }
@@ -407,26 +413,74 @@ h2.has-help { display: flex; align-items: center; gap: 8px; }
    The plot, the colour bar and every slider are one grid column wide, so a
    dot's x position and its slider's thumb are the same place on one axis;
    the parameter's symbol and its value flank that column. */
-.param-editor {
+/* The two parameter panels share one geometry, so their plots are the same
+   width in panels of the same width and a reader can read down from one to
+   the other. Three columns: a gutter wide enough for a rotated level name
+   and its triangle, the axis itself, and the matching gutter on the other
+   side. Nothing else may live between the plot and the panel's edge --
+   the readouts used to hold a fourth column there, which made the right
+   margin twice the left and the plot narrower than the loss panel's.
+   Rows are placed explicitly, never auto-flowed: the figure and the bar
+   are pinned to columns, which leaves holes beside them that auto-placed
+   row names and sliders fall into. */
+.param-editor, .loss-editor {
+  --plot-gutter: 22px;
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  grid-template-columns: var(--plot-gutter) minmax(0, 1fr) var(--plot-gutter);
+  /* The figure takes what the rows below it leave, down to a floor: these
+     plots are read against each other and against the panel, so a short
+     panel should give a short plot rather than a clipped one. */
+  grid-template-rows: minmax(104px, 1fr) auto;
+  grid-auto-rows: auto;
   align-items: center;
-  column-gap: 7px;
+  column-gap: 6px;
   row-gap: 4px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+/* Both panels fill their body, so there is a height for the figure to take
+   a share of -- the same thing the network panel does with its diagram.
+   The chain has to be unbroken: body, the div each view mounts into, then
+   the grid. A single `height: auto` anywhere along it and the figure falls
+   back to its 104px floor in a panel with room to spare. */
+.panel-params .panel-body,
+.panel-paramloss .panel-body {
+  display: flex;
+  flex-direction: column;
+}
+.param-host {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 /* The plot and the two marks beside it. The figure is what holds the grid
-   column; the marks hang out of it on either side, out of flow, so the
-   plot's own axis is still the full width of that column and still the
-   same axis as the colour bar and the sliders underneath. */
-.param-figure {
+   column; the marks hang out of it on either side, out of flow, into the
+   gutters, so the plot's own axis is still the full width of that column
+   and still the same axis as the colour bar and the sliders underneath. */
+.param-figure, .loss-figure {
   grid-column: 2;
+  grid-row: 1;
   position: relative;
   min-width: 0;
+  min-height: 0;
+  height: 100%;
 }
+/* Out of flow, filling the figure, with the view setting the viewBox to
+   match the box it lands in (see view/plotbox.ts): the drawing is never
+   stretched, the room is just divided differently.
+   `position: absolute` is load-bearing, not decoration. An SVG with a
+   viewBox has an intrinsic aspect ratio, so in flow its height would be a
+   function of the viewBox -- and the viewBox is a function of its height.
+   The two chased each other: the plot grew past its panel and the panel
+   scrolled. Out of flow it contributes no height at all, so the grid row
+   decides and the drawing follows. */
 .param-plot {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
-  height: auto;
+  height: 100%;
   border: 1px solid var(--line);
   border-radius: 6px;
   /* The output scale is painted on as a background image per render. */
@@ -465,8 +519,6 @@ h2.has-help { display: flex; align-items: center; gap: 8px; }
 /* Parameters -> loss. The plot is the sweeps panel's twin -- same x axis,
    same colour bar under it, same one curve in ink -- so it borrows those
    classes outright and adds only what is its own. */
-.loss-editor { display: flex; flex-direction: column; gap: 6px; }
-.loss-figure { min-width: 0; }
 /* No output scale up the back of this one: the vertical axis is a loss,
    which has no colour family (see view/colormap.ts -- there are two maps
    and this is neither). A plain surface says so. */
@@ -477,12 +529,20 @@ h2.has-help { display: flex; align-items: center; gap: 8px; }
   stroke-dasharray: 0.1 2.4;
   stroke-linecap: round;
 }
-/* The gradient, drawn where it is true. Solid and a touch heavier than the
-   curve it touches, because it is a different kind of claim: the curve is
-   measured, the tangent is the derivative the STEP button will use. */
-.loss-tangent { stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; opacity: 0.55; }
+/* The gradient, drawn where it is true. In the construction colour, not in
+   ink: a grey-black segment over a black curve read as a thicker piece of
+   the same line, and this is a different kind of claim -- the curve is
+   measured, the tangent is the derivative the STEP button will use. The
+   hue is in neither colour family, so it cannot be mistaken for a
+   parameter or an output (see view/colormap.ts). */
+.loss-tangent {
+  stroke: var(--construction);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
 
 .loss-controls {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -530,11 +590,12 @@ h2.has-help { display: flex; align-items: center; gap: 8px; }
   letter-spacing: 0.02em;
   pointer-events: none;
 }
-.param-level-label.is-output { left: -22px; }
-.param-level-label.is-target { right: -22px; }
+.param-level-label.is-output { left: calc(-1 * var(--plot-gutter)); }
+.param-level-label.is-target { right: calc(-1 * var(--plot-gutter)); }
 
 .param-axis {
   grid-column: 2;
+  grid-row: 2;
   display: flex;
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -555,14 +616,22 @@ h2.has-help { display: flex; align-items: center; gap: 8px; }
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
-.param-row-value {
-  grid-column: 3;
+/* Every parameter's value, on one wrapping line under the sliders rather
+   than in a column of its own: down here it costs no width, so the plot
+   keeps the panel and its two margins stay equal. Each is named, which is
+   what ties it back to its row. */
+.param-values {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  row-gap: 1px;
+  margin-top: 2px;
   font-size: 0.78rem;
   color: var(--ink-dim);
   font-variant-numeric: tabular-nums;
-  min-width: 6ch;
-  text-align: right;
 }
+.param-row-value { white-space: nowrap; }
 
 /* Parameter tensors: shapes, not values. Drawn at its natural size, so the
    slots stay slot-sized however wide the panel is. */
