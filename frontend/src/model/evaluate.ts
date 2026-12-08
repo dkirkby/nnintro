@@ -232,6 +232,31 @@ export interface SplitObjective {
 }
 
 /**
+ * The mean loss over a split, and nothing else.
+ *
+ * `splitObjective` without the backward pass, which is about half its work
+ * and all of it wasted when only the number is wanted. The loss sweeps call
+ * this once per swept value per parameter, so the saving is the difference
+ * between a panel that keeps up with a drag and one that does not.
+ */
+export function splitLoss(
+  parameters: LayerParameters[],
+  activation: Activation,
+  task: Task,
+  samples: { x: number[][]; y: number[]; isTest: boolean[] },
+  split: Split,
+): number {
+  let total = 0;
+  let count = 0;
+  for (let n = 0; n < samples.y.length; n += 1) {
+    if ((split === "test") !== samples.isTest[n]) continue;
+    count += 1;
+    total += pointLoss(forward(parameters, activation, samples.x[n]).output, samples.y[n], task);
+  }
+  return count === 0 ? NaN : total / count;
+}
+
+/**
  * The mean loss over a split and the gradient OF THAT MEAN.
  *
  * Not a mean of per-example gradient magnitudes: that is a different

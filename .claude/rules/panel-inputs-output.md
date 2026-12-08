@@ -51,8 +51,8 @@ about the slices and nothing else. Nothing is drawn into a hidden slice,
 and nothing needs to be — a toggle is a render, so they fill the moment
 they come back.
 
-Training and held-out samples are drawn **alike**: the split is a number in
-"Prediction and loss", not a glyph to decode. No checkpoint in this catalog
+Training and held-out samples are drawn **alike**: the split is not a glyph
+to decode. No checkpoint in this catalog
 can show a gap the map would explain — the two regression generators are
 noiseless, so their splits agree by construction, and the classifiers'
 irreducible error is in the overlap of the classes rather than in which

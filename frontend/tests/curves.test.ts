@@ -7,11 +7,12 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { parameterCurves, parameterRefs } from "../src/model/curves.js";
-import { forward } from "../src/model/evaluate.js";
+import { lossCurves, parameterCurves, parameterRefs } from "../src/model/curves.js";
+import { forward, splitLoss, splitObjective } from "../src/model/evaluate.js";
 import {
   cloneParameters,
   parameterSymbol,
+  readParameter,
   unitParameters,
   writeParameter,
 } from "../src/model/types.js";
@@ -148,5 +149,115 @@ describe("parameterCurves", () => {
       return slopes.some((slope) => Math.abs(slope - first) > 1e-9);
     });
     expect(bent.length).toBeGreaterThan(0);
+  });
+});
+
+describe("lossCurves", () => {
+  const UNIT = { layer: 0, out: 1 };
+  const REFS = unitParameters(CHECKPOINT.parameters, UNIT);
+  const SAMPLES = CHECKPOINT.dataset.samples;
+  const TASK = CHECKPOINT.dataset.task;
+
+  function sweep(resolution = 41) {
+    return lossCurves(
+      CHECKPOINT.parameters,
+      ACTIVATION,
+      TASK,
+      SAMPLES,
+      "train",
+      LIMIT,
+      REFS,
+      resolution,
+    );
+  }
+
+  it("PUTS EVERY CURVE THROUGH THE CURRENT LOSS, which is what the dot claims", () => {
+    const curves = sweep();
+    const here = splitLoss(CHECKPOINT.parameters, ACTIVATION, TASK, SAMPLES, "train");
+    for (const curve of curves) {
+      // One number for the whole panel: the loss does not depend on which
+      // parameter you are about to sweep.
+      expect(curve.loss).toBeCloseTo(here, 12);
+      expect(curve.current).toBeCloseTo(
+        readParameter(CHECKPOINT.parameters, curve.ref),
+        12,
+      );
+    }
+  });
+
+  it("MEASURES THE SPLIT, not the probe: each point is the mean over train", () => {
+    const curves = sweep(9);
+    for (const curve of curves) {
+      curve.values.forEach((value, index) => {
+        const moved = writeParameter(CHECKPOINT.parameters, curve.ref, value);
+        expect(curve.losses[index]).toBeCloseTo(
+          splitLoss(moved, ACTIVATION, TASK, SAMPLES, "train"),
+          12,
+        );
+      });
+    }
+  });
+
+  it("IS THE TRAIN SPLIT ONLY, so the held-out points are not in it", () => {
+    expect(SAMPLES.isTest.some(Boolean)).toBe(true);
+    // Read off a model that is *wrong*: this checkpoint fits its own
+    // generator to 1e-33, so at the published parameters the two splits
+    // agree to more digits than any test could tell apart. Knocked off
+    // the fit they disagree, which is the thing being asserted.
+    const moved = writeParameter(CHECKPOINT.parameters, REFS[0], 1.3);
+    const train = splitLoss(moved, ACTIVATION, TASK, SAMPLES, "train");
+    const test = splitLoss(moved, ACTIVATION, TASK, SAMPLES, "test");
+    expect(train).not.toBeCloseTo(test, 6);
+    expect(
+      lossCurves(moved, ACTIVATION, TASK, SAMPLES, "train", LIMIT, REFS, 9)[0].loss,
+    ).toBeCloseTo(train, 12);
+  });
+
+  it("GIVES THE CALLER'S PARAMETERS BACK UNTOUCHED", () => {
+    const before = cloneParameters(CHECKPOINT.parameters);
+    sweep();
+    expect(CHECKPOINT.parameters).toEqual(before);
+  });
+
+  it("sweeps the same span as the output curves, so the two plots line up", () => {
+    const loss = sweep();
+    const output = parameterCurves(
+      CHECKPOINT.parameters,
+      ACTIVATION,
+      PROBE,
+      LIMIT,
+      REFS,
+    );
+    for (const [index, curve] of loss.entries()) {
+      expect(curve.values[0]).toBeCloseTo(output[index].values[0], 12);
+      expect(curve.values.at(-1)).toBeCloseTo(output[index].values.at(-1)!, 12);
+    }
+  });
+
+  it("agrees with the gradient of the mean loss, which is what STEP uses", () => {
+    // The slope the loss panel draws its tangent from is
+    // `snapshot.train.gradient`, not anything measured off these curves.
+    // A centred difference on the curve's own quantity is the independent
+    // check that the two are the same function (PLAN.md section 12).
+    const { gradient } = splitObjective(
+      CHECKPOINT.parameters,
+      ACTIVATION,
+      TASK,
+      SAMPLES,
+      "train",
+    );
+    for (const ref of REFS) {
+      const value = readParameter(CHECKPOINT.parameters, ref);
+      const h = 1e-5 * Math.max(1, Math.abs(value));
+      const up = splitLoss(
+        writeParameter(CHECKPOINT.parameters, ref, value + h),
+        ACTIVATION, TASK, SAMPLES, "train",
+      );
+      const down = splitLoss(
+        writeParameter(CHECKPOINT.parameters, ref, value - h),
+        ACTIVATION, TASK, SAMPLES, "train",
+      );
+      expect((up - down) / (2 * h)).toBeCloseTo(readParameter(gradient, ref), 6);
+    }
   });
 });

@@ -338,11 +338,10 @@ export function createInputOutputView(options: InputOutputOptions): InputOutputV
         isClassifier ? (y > 0.5 ? palette.output.limit : -palette.output.limit) : y,
       ),
     );
-    // Training and held-out samples are drawn alike. The split is a
-    // number in "Prediction and loss", not a glyph to decode: no
-    // checkpoint here can show a gap the map would explain, since the
-    // regression targets are noiseless and the classifiers' overlap is
-    // in the targets rather than in the split.
+    // Training and held-out samples are drawn alike. The split is not a
+    // glyph to decode: no checkpoint here can show a gap the map would
+    // explain, since the regression targets are noiseless and the
+    // classifiers' overlap is in the targets rather than in the split.
     mark.setAttribute("class", isProbe ? "sample is-probe" : "sample");
     return mark;
   }

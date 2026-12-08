@@ -202,10 +202,11 @@ derivative against centered finite differences.
   for narrow screens is unchanged: below 860px the panels stack and the
   stored arrangement is simply not applied.
 - **Training and held-out samples are drawn alike on the map.** The split is
-  a number in "Prediction and loss", not a glyph to decode: the two
-  regression generators are noiseless, so their splits cannot differ, and the
-  classifiers' irreducible error is in the overlap of the classes rather than
-  in which split a point landed in.
+  not a glyph to decode: the two regression generators are noiseless, so
+  their splits cannot differ, and the classifiers' irreducible error is in
+  the overlap of the classes rather than in which split a point landed in.
+  (The held-out split's mean loss used to be printed in "Prediction and
+  loss"; see below.)
 - **No undo or redo**, where PLAN.md section 4 asks for both. The actions
   were removed at the user's request, along with the explorer's history:
   `Restore baseline` and `Load pre-trained` go back to a known state, and a
@@ -213,6 +214,27 @@ derivative against centered finite differences.
   was a fourth way to go backwards that nothing on screen explained. The
   slider is now the only way to edit a parameter, so there is no edit that
   cannot be walked back by hand.
+- **One gradient-descent step at a time, in the browser**, where PLAN.md
+  section 4 asks for no optimizer controls at all and section 5 for no
+  optimizer steps. Added at the user's request: "Parameters → loss" carries
+  a `STEP` button and a learning rate of 0.01, 0.1 or 1. It is one
+  full-batch step on the training split per click — no loop, no epochs, no
+  "train until converged" — so checkpoints are still produced only by the
+  offline PyTorch pipeline. Nothing guards the largest rate: on most
+  checkpoints it overshoots the minimum and the loss climbs, which is the
+  point of having it.
+- **"Prediction and loss" is gone**, replaced by "Parameters → loss" at the
+  user's request, and its readouts were deleted rather than rehomed. No
+  longer anywhere in the UI: point loss `ℓ`, `∂ŷ/∂x`, `∂p/∂x`, `probability
+  p`, `class y`, the held-out split's mean loss, and the predicted-vs-actual
+  table (`Δθ`, `predicted Δℓ ≈ (∂ℓ/∂θ)Δθ`, `actual Δℓ`). The last of those
+  was the explorer's stated central interaction; the new panel's tangent is
+  the same claim drawn instead of tabulated, and the mean training loss is
+  printed on the plot. The others are a real loss against PLAN.md sections 3
+  and 4 — the input sensitivities in particular, and a classifier's
+  probability, which is now computed (`snapshot.probability`) but displayed
+  nowhere. They are still in the snapshot, so rehoming any of them is a view
+  change and nothing more.
 - The plan proposes "a thin React interface". The spike uses plain TypeScript
   with no framework, matching `../mutual`; the numerical modules are already
   UI-independent, so adopting React later is additive. Revisit when the

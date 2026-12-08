@@ -11,12 +11,13 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { parameterCurves } from "../src/model/curves.js";
+import { lossCurves, parameterCurves } from "../src/model/curves.js";
 import { outputSlice, outputSurface } from "../src/model/surface.js";
 import { thresholdLines } from "../src/model/thresholds.js";
 import { createExplorer, type Explorer } from "../src/state.js";
 import {
   describeParameter,
+  readParameter,
   unitOf,
   unitParameters,
   type ParameterRef,
@@ -33,6 +34,7 @@ import {
   type NetworkFrame,
   type NetworkView,
 } from "../src/view/network.js";
+import { createParamLossView, type ParamLossView } from "../src/view/paramloss.js";
 import { createParamSpaceView, type ParamSpaceView } from "../src/view/paramspace.js";
 import { createTensorsView, type TensorsView } from "../src/view/tensors.js";
 import { checkpointNamed, CLASSIFIER, PRIMARY } from "./fixtures.js";
@@ -884,6 +886,12 @@ describe("the parameters → output panel", () => {
   let explorer: Explorer;
   let view: ParamSpaceView;
   let edited: [ParameterRef, number] | null = null;
+  /**
+   * The parameter being worked, as the shell holds it: the panel reports
+   * the gesture and reads the answer back out of the frame, so a test has
+   * to play the shell's part and re-render.
+   */
+  let active: ParameterRef | null = null;
 
   /** Exactly what `main.ts` hands the panel: the selected unit's sweeps. */
   function frame(showSamples = false) {
@@ -897,6 +905,7 @@ describe("the parameters → output panel", () => {
     );
     return {
       curves,
+      active,
       paramScale: PALETTE.param,
       outputScale: PALETTE.output,
       showSamples,
@@ -938,6 +947,7 @@ describe("the parameters → output panel", () => {
     // thing is: its own empty state is tested below.
     explorer.selectUnit(OUTPUT_UNIT);
     edited = null;
+    active = null;
     view = createParamSpaceView({
       container,
       legend: document.createElement("p"),
@@ -945,6 +955,11 @@ describe("the parameters → output panel", () => {
       onEdit: (ref, value) => {
         edited = [ref, value];
         explorer.setParameter(ref, value);
+      },
+      // The shell's part: hold what the panel reports and render it back.
+      onActive: (ref) => {
+        active = ref;
+        view.render(explorer.snapshot(), frame());
       },
     });
   });
@@ -1233,22 +1248,19 @@ describe("the inspector", () => {
    * folding or moving one is the reader's arrangement and not something a
    * checkpoint switch can take away.
    */
-  let prediction: HTMLElement;
   let neuronBody: HTMLElement;
   /** The neuron panel's name lives in its title bar, so it is handed out. */
   let neuronTitle = "";
 
   beforeEach(() => {
     container = document.createElement("div");
-    prediction = document.createElement("div");
     neuronBody = document.createElement("div");
-    container.append(prediction, neuronBody);
+    container.append(neuronBody);
     document.body.replaceChildren(container);
     explorer = createExplorer(CHECKPOINT);
     explorer.setProbe({ kind: "free", x: [0.649, -0.64] });
     neuronTitle = "";
     inspector = createInspector({
-      prediction,
       neuron: neuronBody,
       setNeuronTitle: (title) => {
         neuronTitle = title;
@@ -1315,7 +1327,7 @@ describe("the inspector", () => {
 
   it("TABULATES ONE ROW PER INPUT TERM, and no bias row", () => {
     explorer.selectUnit(WEIGHT_UNIT);
-    inspector.render(explorer.snapshot(), null);
+    inspector.render(explorer.snapshot());
     const heads = Array.from(neuron().querySelectorAll("thead th"));
     expect(heads.map((head) => head.textContent)).toEqual([
       "term",
@@ -1333,7 +1345,7 @@ describe("the inspector", () => {
   it("WRITES OUT THE TWO STEPS under the table, with their values", () => {
     explorer.selectUnit(WEIGHT_UNIT);
     const snapshot = explorer.snapshot();
-    inspector.render(snapshot, null);
+    inspector.render(snapshot);
     const lines = Array.from(neuron().querySelectorAll(".formula")).map(
       (line) => line.textContent,
     );
@@ -1348,7 +1360,7 @@ describe("the inspector", () => {
 
   it("ENDS WITH THE PLOT, beside the arithmetic and with nothing after it", () => {
     explorer.selectUnit(WEIGHT_UNIT);
-    inspector.render(explorer.snapshot(), null);
+    inspector.render(explorer.snapshot());
     // The plot is the second half of the neuron panel's two-column body,
     // which is itself the last thing in the panel.
     const body = neuron().lastElementChild!;
@@ -1360,7 +1372,7 @@ describe("the inspector", () => {
 
   it("names the output unit's activation as the identity it is", () => {
     explorer.selectUnit({ layer: CHECKPOINT.parameters.length - 1, out: 0 });
-    inspector.render(explorer.snapshot(), null);
+    inspector.render(explorer.snapshot());
     const lines = Array.from(neuron().querySelectorAll(".formula")).map(
       (line) => line.textContent,
     );
@@ -1372,7 +1384,7 @@ describe("the inspector", () => {
 
   it("PLOTS THE ACTIVATION FUNCTION WITH THE UNIT's OWN (z, a) ON IT", () => {
     explorer.selectUnit(WEIGHT_UNIT);
-    inspector.render(explorer.snapshot(), null);
+    inspector.render(explorer.snapshot());
     const plot = container.querySelector<SVGElement>(".phi-plot")!;
     expect(plot.dataset.activation).toBe(ACTIVATION);
 
@@ -1391,12 +1403,12 @@ describe("the inspector", () => {
 
   it("MOVES THE DOT ALONG THE CURVE when the bias changes", () => {
     explorer.selectUnit(WEIGHT_UNIT);
-    inspector.render(explorer.snapshot(), null);
+    inspector.render(explorer.snapshot());
     const before = { z: dotZ() };
 
     const bias = explorer.snapshot().parameters[0].b[WEIGHT_UNIT.out];
     explorer.setParameter({ kind: "bias", layer: 0, out: WEIGHT_UNIT.out }, bias + 0.4);
-    inspector.render(explorer.snapshot(), explorer.lastEdit());
+    inspector.render(explorer.snapshot());
     const after = { z: dotZ() };
 
     // z = Σ wᵢaᵢ + b, so a bias edit moves the dot along the z axis by
@@ -1420,7 +1432,7 @@ describe("the inspector", () => {
   it("draws the output unit's identity, since that layer has no nonlinearity", () => {
     const output: UnitRef = { layer: CHECKPOINT.parameters.length - 1, out: 0 };
     explorer.selectUnit(output);
-    inspector.render(explorer.snapshot(), null);
+    inspector.render(explorer.snapshot());
     expect(container.querySelector<SVGElement>(".phi-plot")!.dataset.activation).toBe(
       "identity",
     );
@@ -1436,7 +1448,7 @@ describe("the inspector", () => {
   });
 
   it("EMPTIES WITH THE SELECTION, title included", () => {
-    inspector.render(explorer.snapshot(), null);
+    inspector.render(explorer.snapshot());
     // Nothing is selected until something is clicked, and a panel titled
     // "Neuron: layer 2, unit 0" over a blank body would name a unit that
     // nothing else on screen marks.
@@ -1448,20 +1460,29 @@ describe("the inspector", () => {
     // And fills in once a unit is picked. The name is the panel's title
     // now, not a heading inside its body.
     explorer.selectUnit({ layer: 1, out: 0 });
-    inspector.render(explorer.snapshot(), null);
+    inspector.render(explorer.snapshot());
     expect(container.querySelector(".panel-empty")).toBeNull();
     expect(neuronTitle).toBe("Neuron: layer 2, unit 0");
     expect(container.querySelector(".phi-plot")).not.toBeNull();
   });
 
-  it("no longer carries the parameter table or the downstream-effect table", () => {
+  it("IS THE NEURON PANEL AND NOTHING ELSE", () => {
     explorer.selectUnit(WEIGHT_UNIT);
     explorer.setParameter(WEIGHT, 1.75);
-    inspector.render(explorer.snapshot(), explorer.lastEdit());
+    inspector.render(explorer.snapshot());
+    // Three tables and a comparison have been taken off this panel over
+    // time, each at the user's request and each because something else
+    // on screen already made the same claim better. The last of them was
+    // "Prediction and loss", whose readouts and predicted-vs-actual lines
+    // are now the tangent in `view/paramloss.ts`.
     expect(container.querySelector(".param-table")).toBeNull();
     expect(container.textContent).not.toContain("Downstream effect");
-    // The edit still reports itself, which is the panel that stayed.
-    expect(container.textContent).toContain("actual \u0394\u2113");
+    expect(container.textContent).not.toContain("actual \u0394\u2113");
+    expect(container.textContent).not.toContain("prediction \u0177");
+    expect(container.textContent).not.toContain("point loss");
+    // What is left is the one unit's arithmetic, written out.
+    expect(container.querySelector("table.contributions")).not.toBeNull();
+    expect(container.querySelector(".phi-plot")).not.toBeNull();
   });
 });
 
@@ -1703,6 +1724,7 @@ describe("a classifier's panels", () => {
       legend: document.createElement("p"),
       outputName: "z",
       onEdit: () => {},
+      onActive: () => {},
     });
     explorer.selectUnit({ layer: CLASSIFIER_CHECKPOINT.parameters.length - 1, out: 0 });
     const snapshot = explorer.snapshot();
@@ -1715,6 +1737,7 @@ describe("a classifier's panels", () => {
     );
     view.render(snapshot, {
       curves,
+      active: null,
       paramScale: CLASSIFIER_PALETTE.param,
       outputScale: CLASSIFIER_PALETTE.output,
       showSamples: true,
@@ -1737,35 +1760,6 @@ describe("a classifier's panels", () => {
     );
     expect(labelLevel).toBeGreaterThan(5);
     expect(labelLevel).toBeLessThan(95);
-  });
-
-  it("READS THE OUTPUT AS A LOGIT, with the probability beside it", () => {
-    const inspector = createInspector({
-      prediction: container,
-      neuron: document.createElement("div"),
-      setNeuronTitle: () => {},
-      activation: CLASSIFIER_ACTIVATION,
-      task: "classification",
-      targetName: CLASSIFIER_CHECKPOINT.dataset.targetName,
-      inputNames: CLASSIFIER_CHECKPOINT.dataset.inputNames,
-    });
-    inspector.render(explorer.snapshot(), null);
-    const labels = Array.from(container.querySelectorAll(".row-label")).map(
-      (element) => element.textContent,
-    );
-    expect(labels).toContain("logit z");
-    expect(labels).toContain("probability p");
-    expect(labels).not.toContain("prediction ŷ");
-
-    // The two numbers are one sigmoid apart, and the probability is the one
-    // the sensitivity defaults to.
-    const snapshot = explorer.snapshot();
-    expect(snapshot.probability).toBeCloseTo(
-      1 / (1 + Math.exp(-snapshot.trace.output)),
-      12,
-    );
-    expect(labels).toContain("∂p/∂x");
-    expect(labels).toContain("∂z/∂x");
   });
 
   it("DRAWS A CLASS LABEL AT THE END OF THE SCALE, not at its own value", () => {
@@ -1847,7 +1841,7 @@ describe("the samples on the map", () => {
     const samples = Array.from(container.querySelectorAll(".sample"));
     expect(samples).toHaveLength(CHECKPOINT.dataset.samples.y.length);
     expect(CHECKPOINT.dataset.samples.isTest.some(Boolean)).toBe(true);
-    // The split is a number in "Prediction and loss", not a glyph: no
+    // The split is not a glyph to decode: no
     // checkpoint here can show a gap the map would explain.
     for (const sample of samples) {
       expect(sample.getAttribute("class")).toBe("sample");
@@ -2319,6 +2313,7 @@ describe("the panels at every selectable shape", () => {
         legend: document.createElement("p"),
         outputName: checkpoint.dataset.task === "classification" ? "z" : "ŷ",
         onEdit: () => {},
+        onActive: () => {},
       });
       explorer.selectUnit({ layer: sizes.length - 2, out: 0 });
       const snapshot = explorer.snapshot();
@@ -2332,6 +2327,7 @@ describe("the panels at every selectable shape", () => {
       );
       view.render(snapshot, {
         curves,
+        active: null,
         paramScale: palette.param,
         outputScale: palette.output,
         showSamples: false,
@@ -2346,7 +2342,6 @@ describe("the panels at every selectable shape", () => {
 
     it("WRITES ONE TABLE ROW PER INPUT TERM of the selected neuron", () => {
       const inspector = createInspector({
-        prediction: document.createElement("div"),
         neuron: container,
         setNeuronTitle: () => {},
         activation,
@@ -2355,7 +2350,7 @@ describe("the panels at every selectable shape", () => {
         inputNames: checkpoint.dataset.inputNames,
       });
       explorer.selectUnit({ layer: sizes.length - 2, out: 0 });
-      inspector.render(explorer.snapshot(), null);
+      inspector.render(explorer.snapshot());
       expect(container.querySelectorAll("table.contributions tbody tr")).toHaveLength(
         sizes[sizes.length - 2],
       );
@@ -2385,3 +2380,191 @@ function PALETTE_FOR(
     output: createColorScale(outputLimit(checkpoint.dataset, surface.extent), "output"),
   };
 }
+
+describe("the parameters → loss panel", () => {
+  let container: HTMLElement;
+  let explorer: Explorer;
+  let view: ParamLossView;
+  let stepped: number[] = [];
+  let rate: number | null = null;
+  let active: ParameterRef | null = null;
+
+  const RATES = [0.01, 0.1, 1];
+  let eta = RATES[1];
+
+  /** Exactly what `main.ts` hands the panel: the selected unit's sweeps. */
+  function frame() {
+    const snapshot = explorer.snapshot();
+    return {
+      curves: lossCurves(
+        snapshot.parameters,
+        ACTIVATION,
+        CHECKPOINT.dataset.task,
+        CHECKPOINT.dataset.samples,
+        "train",
+        PALETTE.param.limit,
+        unitParameters(snapshot.parameters, snapshot.selection),
+      ),
+      active,
+      slope: active === null ? null : readParameter(snapshot.train.gradient, active),
+      paramScale: PALETTE.param,
+      eta,
+    };
+  }
+
+  function draw(): void {
+    view.render(explorer.snapshot(), frame());
+  }
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.replaceChildren(container);
+    explorer = createExplorer(CHECKPOINT);
+    stepped = [];
+    rate = null;
+    active = null;
+    eta = RATES[1];
+    view = createParamLossView({
+      container,
+      legend: document.createElement("p"),
+      rates: RATES,
+      onStep: (value) => stepped.push(value),
+      onLearningRate: (value) => {
+        rate = value;
+        eta = value;
+      },
+    });
+  });
+
+  afterEach(() => view.destroy());
+
+  it("DRAWS ONE CURVE PER PARAMETER of the selected unit, and no more", () => {
+    explorer.selectUnit(WEIGHT_UNIT);
+    draw();
+    const count = 1 + CHECKPOINT.architecture.layerSizes[0];
+    expect(container.querySelectorAll(".param-curve")).toHaveLength(count);
+    expect(
+      Array.from(container.querySelectorAll(".param-curve")).map((node) =>
+        node.getAttribute("data-param"),
+      ),
+    ).toEqual(["b[0][1]", "W[0][1][0]", "W[0][1][1]"]);
+  });
+
+  it("EMPTIES ITS PLOT WITH THE SELECTION but keeps STEP, which is global", () => {
+    draw();
+    expect(container.querySelector(".panel-empty")).not.toBeNull();
+    expect(container.querySelectorAll(".param-curve")).toHaveLength(0);
+    // A gradient step moves every parameter in the network, so it has
+    // nothing to do with what happens to be selected.
+    const step = container.querySelector<HTMLButtonElement>(".step-button")!;
+    expect(step.disabled).toBe(false);
+    step.click();
+    expect(stepped).toEqual([RATES[1]]);
+
+    explorer.selectUnit(OUTPUT_UNIT);
+    draw();
+    expect(container.querySelector(".panel-empty")).toBeNull();
+    expect(container.querySelectorAll(".param-curve").length).toBeGreaterThan(0);
+  });
+
+  it("INKS, DOTS AND NAMES ONE CURVE, the same one the sweeps panel does", () => {
+    explorer.selectUnit(WEIGHT_UNIT);
+    draw();
+    // Nothing held: grey context, no claim about any one parameter.
+    expect(container.querySelectorAll(".param-curve.is-current")).toHaveLength(0);
+    expect(container.querySelectorAll(".param-dot")).toHaveLength(0);
+    expect(container.querySelectorAll(".loss-tangent")).toHaveLength(0);
+
+    active = { kind: "weight", layer: 0, out: 1, in: 1 };
+    draw();
+    expect(
+      Array.from(container.querySelectorAll(".param-curve.is-current")).map((node) =>
+        node.getAttribute("data-param"),
+      ),
+    ).toEqual(["W[0][1][1]"]);
+    expect(
+      Array.from(container.querySelectorAll(".param-dot")).map((node) =>
+        node.getAttribute("data-param"),
+      ),
+    ).toEqual(["W[0][1][1]"]);
+    expect(container.querySelector(".param-symbol")!.textContent).toBe("w₁");
+  });
+
+  it("PUTS THE DOT ON THE CURRENT-LOSS LINE, whichever parameter is held", () => {
+    explorer.selectUnit(WEIGHT_UNIT);
+    // Off the fit, so the loss is a number with a shape rather than 1e-33.
+    explorer.setParameter({ kind: "bias", layer: 0, out: 1 }, 0.9);
+    const level = () =>
+      Number(container.querySelector(".loss-level")!.getAttribute("y1"));
+    for (const ref of unitParameters(explorer.snapshot().parameters, WEIGHT_UNIT)) {
+      active = ref;
+      draw();
+      const dot = container.querySelector(".param-dot")!;
+      expect(Number(dot.getAttribute("cy"))).toBeCloseTo(level(), 2);
+    }
+  });
+
+  it("DRAWS THE TANGENT AT THE SLOPE THE GRADIENT CLAIMS, in the plot's units", () => {
+    explorer.selectUnit(WEIGHT_UNIT);
+    explorer.setParameter({ kind: "bias", layer: 0, out: 1 }, 0.9);
+    active = { kind: "bias", layer: 0, out: 1 };
+    draw();
+
+    const tangent = container.querySelector(".loss-tangent")!;
+    const x0 = Number(tangent.getAttribute("x1"));
+    const y0 = Number(tangent.getAttribute("y1"));
+    const x1 = Number(tangent.getAttribute("x2"));
+    const y1 = Number(tangent.getAttribute("y2"));
+
+    // Back out of the plot's own units: x spans ±limit over 300, y spans
+    // 0..top over 140 with zero at the FOOT, so dy/dx picks up a minus.
+    const top = Number(container.querySelectorAll(".slice-tick")[0].textContent);
+    const perX = (2 * PALETTE.param.limit) / 300;
+    const perY = top / 140;
+    const drawn = -((y1 - y0) * perY) / ((x1 - x0) * perX);
+    const slope = readParameter(explorer.snapshot().train.gradient, active);
+    // Four places, not more: the endpoints are written to the SVG at two
+    // decimals of a 300-unit box, so the slope read back off the drawing
+    // carries that rounding. It is the drawing being checked, so the
+    // rounding is part of what is being checked.
+    expect(drawn).toBeCloseTo(slope, 4);
+
+    // Centred on the dot, so it is a statement about where the parameter is.
+    const dot = container.querySelector(".param-dot")!;
+    expect((x0 + x1) / 2).toBeCloseTo(Number(dot.getAttribute("cx")), 6);
+    expect((y0 + y1) / 2).toBeCloseTo(Number(dot.getAttribute("cy")), 6);
+  });
+
+  it("STEPS AT THE CHOSEN η, and the radio is the only thing that chooses", () => {
+    draw();
+    const stops = Array.from(
+      container.querySelectorAll<HTMLInputElement>(".rate-stop input"),
+    );
+    expect(stops.map((stop) => Number(stop.value))).toEqual(RATES);
+    // Medium to begin with, and the control says so rather than just the
+    // shell knowing it.
+    expect(stops.findIndex((stop) => stop.checked)).toBe(1);
+
+    stops[2].checked = true;
+    stops[2].dispatchEvent(new window.Event("change", { bubbles: true }));
+    expect(rate).toBe(1);
+    draw();
+    container.querySelector<HTMLButtonElement>(".step-button")!.click();
+    expect(stepped).toEqual([1]);
+  });
+
+  it("keeps the probe out of it: moving the probe changes nothing here", () => {
+    explorer.selectUnit(WEIGHT_UNIT);
+    explorer.setParameter({ kind: "bias", layer: 0, out: 1 }, 0.9);
+    draw();
+    const before = container.querySelector(".param-curve")!.getAttribute("points");
+    const label = container.querySelector(".loss-plot")!.textContent;
+
+    // The loss here is the mean over the training split. The probe is a
+    // point, and this panel has no use for it.
+    explorer.setProbe({ kind: "sample", index: 7 });
+    draw();
+    expect(container.querySelector(".param-curve")!.getAttribute("points")).toBe(before);
+    expect(container.querySelector(".loss-plot")!.textContent).toBe(label);
+  });
+});

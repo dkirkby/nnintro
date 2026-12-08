@@ -1,11 +1,16 @@
 /**
- * The inspector: what the selected neuron computes, and how the local slope
- * compares with the actual change.
+ * The inspector: what the selected neuron computes, written out.
  *
  * The neuron panel carries a plot of the activation function itself with the
  * unit's own (z, a) marked on it, so the arithmetic above it (z = Σ wᵢ aᵢ + b)
  * and the nonlinearity after it are one picture. Editing any of the unit's
  * parameters moves the dot along that curve.
+ *
+ * It used to be two panels: "Prediction and loss" sat beside this one with
+ * the probe's readouts and a predicted-vs-actual table after each edit.
+ * That panel is now "Parameters → loss" (`view/paramloss.ts`), which makes
+ * the same claim as a picture — the tangent through the dot *is* ∂L/∂θ —
+ * so the table went with the readouts.
  *
  * Every number appears as a number. Colour and SVG picking are a second
  * channel, never the only one (PLAN.md section 4).
@@ -13,7 +18,7 @@
 
 import { activationDerivative, applyActivation } from "../model/evaluate.js";
 import type { Activation, Task, UnitRef } from "../model/types.js";
-import type { EditRecord, Snapshot } from "../state.js";
+import type { Snapshot } from "../state.js";
 import { niceLimit } from "./colormap.js";
 import { format } from "./network.js";
 
@@ -24,9 +29,7 @@ const PHI = { size: 150, pad: 12 };
 const PHI_SAMPLES = 81;
 
 export interface InspectorOptions {
-  /** Where "Prediction and loss" goes: a panel body the shell owns. */
-  prediction: HTMLElement;
-  /** Where the neuron's arithmetic goes, likewise. */
+  /** Where the neuron's arithmetic goes: a panel body the shell owns. */
   neuron: HTMLElement;
   /**
    * The neuron panel's name changes with the selection, and the name is in
@@ -41,22 +44,8 @@ export interface InspectorOptions {
 }
 
 export interface Inspector {
-  render(snapshot: Snapshot, edit: EditRecord | null): void;
+  render(snapshot: Snapshot): void;
   destroy(): void;
-}
-
-function row(label: string, value: string, hint?: string): HTMLElement {
-  const element = document.createElement("div");
-  element.className = "row";
-  element.innerHTML =
-    `<span class="row-label">${label}</span><span class="row-value">${value}</span>`;
-  if (hint) {
-    const note = document.createElement("span");
-    note.className = "row-hint";
-    note.textContent = hint;
-    element.append(note);
-  }
-  return element;
 }
 
 /**
@@ -196,107 +185,11 @@ export function createInspector(options: InspectorOptions): Inspector {
     return section;
   }
 
-  function predictionSection(snapshot: Snapshot, edit: EditRecord | null): HTMLElement {
-    const section = document.createElement("div");
-    section.className = "panel-content";
-
-    // One grid for the lot, each column as wide as its own widest entry:
-    // the values line up without being pushed to the far side of the panel.
-    const readouts = document.createElement("div");
-    readouts.className = "readouts";
-    const isClassifier = options.task === "classification";
-    readouts.append(
-      // For a classifier the network's scalar output is a logit, never a
-      // probability: sigmoid is applied for display and the logit stays
-      // visible beside it, because the logit is what the parameters
-      // actually produce and what every other panel plots (PLAN.md
-      // section 3).
-      row(
-        isClassifier ? "logit z" : "prediction ŷ",
-        format(snapshot.trace.output),
-      ),
-      ...(snapshot.probability === null
-        ? []
-        : [
-            row(
-              "probability p",
-              format(snapshot.probability),
-              "σ(z), the class-1 probability; z = 0 is p = 0.5",
-            ),
-          ]),
-      row(
-        isClassifier ? "class y" : "target y",
-        snapshot.target === null ? "—" : format(snapshot.target),
-        snapshot.target === null
-          ? "this point has no defined target, so it has no loss"
-          : undefined,
-      ),
-      row("point loss ℓ", format(snapshot.pointLoss)),
-      // A classifier's sensitivity defaults to the probability's, with the
-      // logit's kept beside it and labeled: dp/dx is the quantity a reader
-      // can judge, and dz/dx is the one the chain rule produced (PLAN.md
-      // section 3).
-      ...(snapshot.probabilitySensitivity === null
-        ? []
-        : [
-            row(
-              "∂p/∂x",
-              snapshot.probabilitySensitivity.map(format).join(",  "),
-              `with respect to ${options.inputNames.join(" and ")}`,
-            ),
-          ]),
-      row(
-        isClassifier ? "∂z/∂x" : "∂ŷ/∂x",
-        snapshot.inputSensitivity.map(format).join(",  "),
-        isClassifier
-          ? "the logit's own sensitivity, before σ"
-          : `with respect to ${options.inputNames.join(" and ")}`,
-      ),
-      row("mean loss L (train)", format(snapshot.train.meanLoss)),
-      row("mean loss L (held out)", format(snapshot.test.meanLoss)),
-    );
-    section.append(readouts);
-
-    if (edit) {
-      // The comparison the whole explorer is built around, evaluated
-      // against the frozen before-edit state.
-      const delta = edit.after - edit.before;
-      const previous = edit.previous;
-      const slope =
-        previous.pointGradient === null
-          ? null
-          : edit.ref.kind === "weight"
-            ? previous.pointGradient[edit.ref.layer].W[edit.ref.out][edit.ref.in]
-            : previous.pointGradient[edit.ref.layer].b[edit.ref.out];
-      const predicted = slope === null ? null : slope * delta;
-      const actual =
-        snapshot.pointLoss === null || previous.pointLoss === null
-          ? null
-          : snapshot.pointLoss - previous.pointLoss;
-
-      const comparison = document.createElement("div");
-      comparison.className = "comparison readouts";
-      comparison.append(
-        row("Δθ", format(delta)),
-        row("predicted Δℓ ≈ (∂ℓ/∂θ)Δθ", format(predicted)),
-        row("actual Δℓ", format(actual)),
-      );
-      if (predicted !== null && actual !== null) {
-        comparison.append(row("difference", format(actual - predicted),
-          "first order is a local approximation; it degrades as Δθ grows"));
-      }
-      section.append(comparison);
-    }
-    return section;
-  }
-
   return {
-    render(snapshot, edit) {
-      // The prediction is about the whole network and is always there;
-      // the neuron panel is about one unit, so it empties with the
+    render(snapshot) {
+      // The neuron panel is about one unit, so it empties with the
       // selection -- title included, since "Neuron: layer 2, unit 0" over
       // a blank panel would name a unit nothing else on screen marks.
-      options.prediction.replaceChildren(predictionSection(snapshot, edit));
       const selection = snapshot.selection;
       if (selection === null) {
         options.setNeuronTitle("Neuron");
@@ -312,7 +205,6 @@ export function createInspector(options: InspectorOptions): Inspector {
     },
 
     destroy() {
-      options.prediction.replaceChildren();
       options.neuron.replaceChildren();
     },
   };

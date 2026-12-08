@@ -84,6 +84,11 @@ export interface ParamSpaceFrame {
    * see — exactly as the network panel's output bar does it.
    */
   showSamples: boolean;
+  /**
+   * The parameter being worked, as the shell holds it: the one curve drawn
+   * in ink, with a dot and its name. Null is the resting state.
+   */
+  active: ParameterRef | null;
 }
 
 export interface ParamSpaceOptions {
@@ -100,6 +105,15 @@ export interface ParamSpaceOptions {
    */
   outputName: string;
   onEdit: (ref: ParameterRef, value: number) => void;
+  /**
+   * Which parameter the reader has hold of, as it changes.
+   *
+   * The sliders live here but the answer is not this panel's alone: the
+   * loss panel inks the same parameter from the same gesture. So the
+   * shell owns it — this reports, and the value comes back in the frame —
+   * rather than each panel keeping its own idea of what is being worked.
+   */
+  onActive: (ref: ParameterRef | null) => void;
 }
 
 /** One parameter's row of controls, reused across renders while it lasts. */
@@ -113,7 +127,7 @@ interface SliderRow {
 }
 
 export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView {
-  const { container, legend, outputName, onEdit } = options;
+  const { container, legend, outputName, onEdit, onActive } = options;
 
   // One grid, so the plot, the colour bar and every slider span the same
   // column: the axis is shared, not merely similar.
@@ -176,9 +190,10 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
 
   /**
    * Which slider the pointer is holding, and which one has the keyboard,
-   * as `describeParameter` keys. `active` is the first of the two that is
-   * set: the parameter the reader is working right now, which is the one
-   * curve drawn in ink.
+   * as `describeParameter` keys. The parameter being worked is the first
+   * of the two that is set, and it is **reported, not kept**: the shell
+   * holds it and hands it back in the frame, because the loss panel inks
+   * the same parameter from the same gesture.
    *
    * Two sources because neither alone covers both input methods. A pointer
    * press is not the same thing as focus — Safari does not focus a range
@@ -188,22 +203,14 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
    */
   let held: string | null = null;
   let focused: string | null = null;
-  let active: string | null = null;
-
-  /**
-   * The last thing drawn, so a press or a release can redraw it.
-   *
-   * Which curve is in ink is this view's own state rather than the
-   * explorer's: nothing was edited when a slider is merely picked up, so
-   * there is no new snapshot to render from and no reason to make one.
-   */
-  let last: { snapshot: Snapshot; frame: ParamSpaceFrame } | null = null;
+  /** What was last reported, so a gesture that changes nothing is silent. */
+  let reported: string | null = null;
 
   function refresh(): void {
     const next = held ?? focused;
-    if (next === active) return;
-    active = next;
-    if (last) render(last.snapshot, last.frame);
+    if (next === reported) return;
+    reported = next;
+    onActive(rows.find((row) => row.key === next)?.ref ?? null);
   }
 
   /** The row an event came from, so one listener serves every slider. */
@@ -293,8 +300,8 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
   }
 
   function render(snapshot: Snapshot, frame: ParamSpaceFrame): void {
-    last = { snapshot, frame };
     const { curves, paramScale: scale, outputScale, outputLimit, showSamples } = frame;
+    const active = frame.active === null ? null : describeParameter(frame.active);
     const selection = snapshot.selection;
 
     if (selection === null) {
@@ -525,7 +532,6 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
         }
       }
       rows = [];
-      last = null;
       container.replaceChildren();
     },
   };

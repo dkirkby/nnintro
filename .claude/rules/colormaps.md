@@ -65,13 +65,17 @@ Moved out of `CLAUDE.md` so it loads only with the files it governs.
   neutral. Edge widths carry that floor instead.
 
 **A classifier's output is a logit, and the panels say so.** Two of the four
-datasets are classifiers, so this is not a hypothetical: sigmoid is applied
-for display and labeled, and the logit stays beside it, because the logit is
-what the parameters produce and what every plot draws (PLAN.md section 3).
-The inspector reads `logit z`, `probability p` and `class y` rather than
-`prediction ŷ` and `target y`, and its sensitivity defaults to `∂p/∂x` with
-`∂z/∂x` kept and labeled. The output colour scale stays the diverging one
-centred on zero, which is exactly right here: z = 0 is p = 0.5, so the
+datasets are classifiers, so this is not a hypothetical: the logit is what
+the parameters produce and what every plot draws (PLAN.md section 3), so
+the sweeps panels name their axis `z` rather than `ŷ` and print `z = …`.
+**The numeric readouts that said the rest of it in words are gone**:
+`logit z`, `probability p`, `class y` and the `∂p/∂x` / `∂z/∂x` pair lived
+in "Prediction and loss", which the user replaced with "Parameters → loss",
+and sigmoid is now applied nowhere for display. That is a deviation from
+PLAN.md section 3, recorded in README; if a probability readout comes back,
+that section is the contract it has to meet.
+
+The output colour scale stays the diverging one centred on zero, which is exactly right here: z = 0 is p = 0.5, so the
 neutral band in the map *is* the decision boundary. The one thing that
 cannot stay on the logit axis is the target — 0 and 1 are class labels, not
 logits — so a classifier's targets are left out of the scale's limit and a

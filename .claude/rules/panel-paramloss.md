@@ -1,0 +1,93 @@
+---
+paths:
+  - frontend/src/view/paramloss.ts
+  - frontend/src/model/curves.ts
+  - frontend/tests/curves.test.ts
+---
+
+# The "Parameters → loss" panel, and the gradient step
+
+This panel replaced "Prediction and loss" at the user's request. Read
+`panel-paramspace.md` too: the two are twins and share their x axis, their
+curve styling and the parameter that is in ink.
+
+**It is the sweeps panel against the objective.** One curve per parameter
+of the selected unit, the same parameters in the same order on the same
+parameter-scale x axis, but each curve is what the **mean training loss**
+would be if that one parameter were different and everything else held
+(`lossCurves`, `model/curves.ts`). Every curve passes through the current
+loss at its own current value, so the dot lands on the dotted current-loss
+line wherever along the axis it sits — the same structural claim the output
+sweeps make, and the quickest check that the panel is right.
+
+**The probe plays no part in it.** This is the loss over a split, not the
+loss at one point, which is exactly what makes it the surface a gradient
+step descends. A probe drag must not change anything in this panel, and
+`tests/view.dom.test.ts` pins that.
+
+**One curve is in ink, and it is the sweeps panel's choice, not this
+panel's.** The parameter being worked is reported by `view/paramspace.ts`
+(whose sliders it is) to the shell, and handed to both panels in their
+frames. Neither panel keeps its own idea of it: they ink the same parameter
+from the same gesture, so one of them cannot be the one that knows.
+
+**The tangent is what this panel adds.** Through the dot, at the slope
+`∂L/∂θ` read off `snapshot.train.gradient` — the gradient of the mean, never
+an average of per-example gradient magnitudes (PLAN.md section 5), and the
+*same number* `gradientStep` descends, so the tangent predicts the move the
+button makes. It is shortened by halving until both ends are inside the
+frame, so a steep gradient reads as a local claim rather than an arrow
+pointing offstage, and it stays centred on the dot.
+
+**The loss axis is linear and starts at zero, and there is no option.** A
+straight line drawn on a log axis is not the derivative of anything: the
+slope a reader measures off the plot has to be the slope the gradient
+claims, and that is only true on a linear axis. Do not add a log toggle
+without first deciding what happens to the tangent. The top is fitted to
+the sweeps with 5% headroom, on the same ladder as every other fitted axis;
+non-finite values are left out of the fit and dropped from the curves
+rather than allowed to take the axis to infinity.
+
+**STEP and the learning rate are always live**, including with nothing
+selected and the plot empty, because a gradient step moves every parameter
+in the network and has nothing to do with what happens to be selected.
+η is `0.01 / 0.1 / 1`, a decade apart, and **nothing guards the largest**:
+on most checkpoints it overshoots and climbs the far wall, which is the
+thing a learning rate is for and what a reader who never sees it has not
+met. Do not add a clamp, a line search or a "safe" ceiling.
+`tests/state.test.ts` pins that a step is allowed to go uphill.
+
+## Invariants that are easy to break
+
+- **The loss sweeps are the most expensive thing in the app, by two orders
+  of magnitude.** Every other curve is one forward pass per point; these
+  are one pass over the whole training split per point per parameter.
+  `DEFAULT_LOSS_SAMPLES` is 41 rather than the output sweeps' 121 for that
+  reason alone — measured in Chrome, a drag on the widest unit of the
+  deepest net costs 21 ms a step at 41 points and 27 ms at 61 — and
+  `main.ts` caches them on the identity of the parameters and the selected
+  unit, so a probe drag, a toggle or a learning-rate change does not pay
+  for them. `splitLoss` exists (rather than `splitObjective`) so the sweep
+  does not also run a backward pass it has no use for. If this panel ever
+  feels slow, the fix with the most room in it is to cache each sample's
+  activations up to the swept parameter's own layer, which do not change
+  across a sweep; dropping sample count or resolution further would start
+  to be visible.
+- **A step is not an edit.** `gradientStep` clears `lastEdit()`, because an
+  edit is one parameter's before and after and a step has no such thing.
+  Provenance counts steps and collapses them (`3 gradient steps`) without
+  recording η, since η is a control on screen that can differ between
+  steps: a provenance that named it would either lie about the earlier
+  steps or grow a clause per rate.
+
+## What went when this panel arrived
+
+"Prediction and loss" held the only copy of several readouts, and the user
+chose to delete them with it rather than rehome them: point loss `ℓ`,
+`∂ŷ/∂x`, `∂p/∂x`, `probability p`, `class y`, the held-out mean loss, and
+the predicted-vs-actual table (`Δθ`, `predicted Δℓ ≈ (∂ℓ/∂θ)Δθ`,
+`actual Δℓ`). The last of those is the one with a story: it was the
+explorer's stated central interaction, and the tangent here is the same
+claim drawn instead of tabulated. The others are simply gone from the UI,
+which is a known deviation from PLAN.md sections 3 and 4 — see README's
+deviations list before "restoring" any of them.

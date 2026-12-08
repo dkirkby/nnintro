@@ -1,5 +1,5 @@
 /**
- * What the output would be if one parameter were different.
+ * What the output, or the loss, would be if one parameter were different.
  *
  * For each parameter in turn, every other parameter and the input are held
  * exactly where they are and that one is swept across the parameter scale.
@@ -17,8 +17,15 @@
  * parameters that have nothing to do with each other.
  */
 
-import { forward } from "./evaluate.js";
-import type { Activation, LayerParameters, ParameterRef } from "./types.js";
+import { forward, splitLoss } from "./evaluate.js";
+import type {
+  Activation,
+  DatasetSamples,
+  LayerParameters,
+  ParameterRef,
+  Split,
+  Task,
+} from "./types.js";
 
 export interface ParameterCurve {
   ref: ParameterRef;
@@ -32,7 +39,34 @@ export interface ParameterCurve {
   output: number;
 }
 
+export interface LossCurve {
+  ref: ParameterRef;
+  /** The swept values, from −limit up to +limit. */
+  values: number[];
+  /** The split's mean loss at each swept value, with everything else held. */
+  losses: number[];
+  /** Where this parameter is now … */
+  current: number;
+  /** … and the mean loss there, which is the same for every curve. */
+  loss: number;
+}
+
 export const DEFAULT_CURVE_SAMPLES = 121;
+
+/**
+ * How many values each loss curve is sampled at.
+ *
+ * A third of what the output sweeps use, because each value costs a pass
+ * over the whole training split rather than one forward pass: the output
+ * curves are 121 single evaluations and these are 41 × a few hundred.
+ * This is the one quantity on screen expensive enough to be felt — at 61
+ * points a drag on the widest unit of the deepest net cost 27 ms a step,
+ * and at 41 it costs 20, which is the difference between a slider that
+ * stutters and one that does not. What is given up is nothing a reader
+ * can see: the shape is a broad bowl with at most a ReLU crease in it,
+ * and 41 points draw that at any width this plot is ever given.
+ */
+export const DEFAULT_LOSS_SAMPLES = 41;
 
 /** Every parameter, in a stable order: each layer's weights, then its biases. */
 export function parameterRefs(parameters: LayerParameters[]): ParameterRef[] {
@@ -73,6 +107,54 @@ export function parameterCurves(
     }
     write(working, ref, current);
     return { ref, values, outputs, current, output: forward(working, activation, x).output };
+  });
+}
+
+/**
+ * What the split's mean loss would be if one parameter were different.
+ *
+ * The same sweep as `parameterCurves`, measuring the objective instead of
+ * the output: for each parameter in turn, every other parameter is held and
+ * that one is swept across the parameter scale, with the whole split
+ * re-evaluated at each step. Superimposed, the curves are the loss surface
+ * cut along each of this unit's axes — the bowl the gradient points down,
+ * read off directly rather than inferred.
+ *
+ * Every curve passes through the current loss at its own current value, so
+ * the dots land on one horizontal line, exactly as in the output sweeps.
+ * The probe plays no part: this is the objective over a split, not the loss
+ * at one point.
+ */
+export function lossCurves(
+  parameters: LayerParameters[],
+  activation: Activation,
+  task: Task,
+  samples: DatasetSamples,
+  split: Split,
+  limit: number,
+  refs: ParameterRef[],
+  resolution: number = DEFAULT_LOSS_SAMPLES,
+): LossCurve[] {
+  // One working copy, mutated and put back: the caller's parameters are the
+  // explorer's own state and must come out of this untouched.
+  const working = parameters.map((layer) => ({
+    W: layer.W.map((row) => row.slice()),
+    b: layer.b.slice(),
+  }));
+  const loss = splitLoss(working, activation, task, samples, split);
+
+  return refs.map((ref) => {
+    const current = read(working, ref);
+    const values: number[] = [];
+    const losses: number[] = [];
+    for (let i = 0; i < resolution; i += 1) {
+      const value = -limit + ((2 * limit) / (resolution - 1)) * i;
+      write(working, ref, value);
+      values.push(value);
+      losses.push(splitLoss(working, activation, task, samples, split));
+    }
+    write(working, ref, current);
+    return { ref, values, losses, current, loss };
   });
 }
 

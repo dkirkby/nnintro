@@ -47,8 +47,9 @@ loaded, read it first.
 | `panel-inputs-output.md` | `view/inputoutput.ts`, `model/thresholds.ts`, `model/surface.ts` — the shared axes, the thresholds, probe snapping |
 | `panel-network.md` | `view/network.ts`, `view/adapter.ts` — the five toggles (the closed box among them), the output scale gutter, edge visibility, the selection hairline |
 | `panel-paramspace.md` | `view/paramspace.ts`, `model/curves.ts` — the sweeps, and the output bar opened out |
+| `panel-paramloss.md` | `view/paramloss.ts`, `model/curves.ts` — the loss sweeps, the tangent, and the gradient step |
 | `panel-tensors-and-help.md` | `view/tensors.ts`, `view/help.ts` |
-| `panel-inspector.md` | `view/inspector.ts` |
+| `panel-inspector.md` | `view/inspector.ts` (the neuron panel; "Prediction and loss" is gone) |
 | `colormaps.md` | `view/colormap.ts` — the two maps, each limit, and what a classifier reads differently |
 | `pipeline-curation.md` | `src/nnintro/` — why `train.curate` runs 256 attempts |
 
@@ -154,9 +155,12 @@ asset contract and the golden probes) → `cli.py` (`train`/`publish`/`verify`).
   case analysis, and a line that grazes a corner comes out as a point and is
   dropped rather than drawn.
 - `model/curves.ts` sweeps one parameter at a time with everything else
-  held, for the "Parameters → output" panel. The caller names the parameters
-  to sweep (the selected unit's). It mutates a private copy: the explorer's
-  own parameters must come back untouched.
+  held, for both parameter panels: `parameterCurves` measures the output at
+  the probe, `lossCurves` the mean loss over a split. The caller names the
+  parameters to sweep (the selected unit's). It mutates a private copy: the
+  explorer's own parameters must come back untouched. The loss sweeps are
+  by far the most expensive thing on screen; `.claude/rules/panel-paramloss.md`
+  has the numbers.
 - `state.ts` owns the baseline/working split, the selected unit, and the one
   versioned snapshot every view consumes. There is **no history**: undo and
   redo (PLAN.md section 4) were removed at the user's request, so the only
@@ -166,7 +170,11 @@ asset contract and the golden probes) → `cli.py` (`train`/`publish`/`verify`).
 - `view/colormap.ts` owns both colour maps. `main.ts` builds one
   `Palette` per render and hands the same object to both panels.
 - `view/network.ts`, `view/inputoutput.ts`, `view/paramspace.ts`,
-  `view/inspector.ts` render a snapshot and own no mathematics.
+  `view/paramloss.ts`, `view/inspector.ts` render a snapshot and own no
+  mathematics. Which parameter the reader has hold of is **shell state**,
+  not either parameter panel's: `view/paramspace.ts` owns the sliders and
+  reports the gesture, `main.ts` holds the answer, and both panels get it
+  back in their frames so they ink the same curve.
 - `view/layout.ts` is the workspace's geometry and has no DOM at all, the
   same split as `model/` against `view/`: what pushes what is arithmetic,
   and `view/workspace.ts` turns it into elements and gestures.
@@ -199,11 +207,22 @@ These come from `PLAN.md` and are the ones most likely to be "fixed" back into b
   `[out, in]`, matching PyTorch `Linear`. The current nnet-svg examples index edge values
   **source-first**. Centralize that translation in one adapter and test it with an
   asymmetric matrix.
-- **No training in the browser.** All training and checkpoint generation happen offline in
-  PyTorch. No optimizer controls, no training UI, no arbitrary model import.
+- **No training *runs* in the browser, but one step at a time now does.** All training and
+  checkpoint generation still happen offline in PyTorch, and there is still no arbitrary
+  model import. What changed, at the user's request: "Parameters → loss" has a `STEP`
+  button that takes **one** full-batch gradient-descent step on the training split, and a
+  learning-rate control with three stops. That is an optimizer control, which PLAN.md
+  section 4 and this file both used to forbid outright. The boundary that remains is the
+  one worth keeping: no loop, no epoch counter, no "train until converged", no optimizer
+  beyond plain gradient descent, and nothing that would make the browser a place where a
+  checkpoint is produced. A step is a thing a reader does once and looks at, like an edit.
+  See `.claude/rules/panel-paramloss.md`.
 - **No backpropagation lesson.** Derivatives are computed analytically and presented as
-  observable properties of the current model. No backward-flow animation, no chain-rule
-  traversal, no optimizer steps — a separate tool covers that topic.
+  observable properties of the current model. No backward-flow animation and no chain-rule
+  traversal — a separate tool covers that topic. The exception, added with `STEP` above, is
+  that ∂L/∂θ is now *shown* (as the tangent on the loss sweeps) and *used* (by the step),
+  which is still not a lesson in how it is computed: nothing animates the backward pass or
+  walks a reader through it.
 - **Every architecture/activation combination a control can reach must exist in the
   catalog** (4 datasets × 19 variants = 76 checkpoints). Use discrete sliders with labeled
   stops; a reachable combination without a checkpoint is a bug. An imperfect fit (linear

@@ -11,11 +11,13 @@ import {
   type Explorer,
 } from "../src/state.js";
 import {
+  cloneParameters,
   readParameter,
   unitOf,
   type ParameterRef,
   type UnitRef,
 } from "../src/model/types.js";
+import { parameterRefs } from "../src/model/curves.js";
 import { allCheckpoints, checkpointNamed, PRIMARY } from "./fixtures.js";
 
 const CHECKPOINT = checkpointNamed(PRIMARY);
@@ -278,5 +280,87 @@ describe("analytic targets", () => {
     // A sample, by contrast, has the label it was given.
     explorer.setProbe({ kind: "sample", index: 3 });
     expect(explorer.snapshot().target).toBe(classifier.dataset.samples.y[3]);
+  });
+});
+
+describe("gradientStep", () => {
+  let explorer: Explorer;
+
+  beforeEach(() => {
+    explorer = createExplorer(CHECKPOINT);
+  });
+
+  it("MOVES EVERY PARAMETER BY −η ∂L/∂θ, the mean train loss's own gradient", () => {
+    const before = explorer.snapshot();
+    const gradient = before.train.gradient;
+    const eta = 0.1;
+    explorer.gradientStep(eta);
+    const after = explorer.snapshot();
+
+    // Every parameter, not just the selected unit's: a step is about the
+    // whole network, and nothing is selected here at all.
+    expect(after.selection).toBeNull();
+    for (const ref of parameterRefs(before.parameters)) {
+      expect(readParameter(after.parameters, ref)).toBeCloseTo(
+        readParameter(before.parameters, ref) - eta * readParameter(gradient, ref),
+        12,
+      );
+    }
+  });
+
+  it("GOES DOWNHILL from a model knocked off its fit", () => {
+    // The published parameters already sit in the minimum, so a step from
+    // there has nothing to improve. Knock one weight out first.
+    explorer.setParameter(WEIGHT, readParameter(explorer.snapshot().parameters, WEIGHT) + 0.8);
+    const before = explorer.snapshot().train.meanLoss;
+    explorer.gradientStep(0.1);
+    expect(explorer.snapshot().train.meanLoss).toBeLessThan(before);
+  });
+
+  it("IS ALLOWED TO GO UPHILL, because that is what too large an η does", () => {
+    explorer.setParameter(WEIGHT, readParameter(explorer.snapshot().parameters, WEIGHT) + 0.8);
+    const before = explorer.snapshot().train.meanLoss;
+    // Nothing clamps, guards or line-searches: a reader who never sees a
+    // step overshoot has not met the learning rate.
+    for (let i = 0; i < 6; i += 1) explorer.gradientStep(20);
+    expect(explorer.snapshot().train.meanLoss).toBeGreaterThan(before);
+  });
+
+  it("COUNTS ITS STEPS in the provenance, and does not call them edits", () => {
+    explorer.gradientStep(0.1);
+    expect(describeProvenance(explorer.snapshot().provenance)).toBe(
+      `Pre-trained (${CHECKPOINT.checkpointId}) — 1 gradient step`,
+    );
+    explorer.gradientStep(1);
+    // Collapsed rather than nested, and the rate is not in it: η is a
+    // control on screen and can differ between steps.
+    expect(describeProvenance(explorer.snapshot().provenance)).toBe(
+      `Pre-trained (${CHECKPOINT.checkpointId}) — 2 gradient steps`,
+    );
+    // An edit after a step nests on top of it, as it does on anything.
+    explorer.setParameter(WEIGHT, 0.5);
+    expect(describeProvenance(explorer.snapshot().provenance)).toBe(
+      `Modified from Pre-trained (${CHECKPOINT.checkpointId}) — 2 gradient steps — 1 edit`,
+    );
+  });
+
+  it("IS NOT AN EDIT, so nothing downstream reads it as one parameter moving", () => {
+    explorer.setParameter(WEIGHT, 0.5);
+    expect(explorer.lastEdit()).not.toBeNull();
+    explorer.gradientStep(0.1);
+    expect(explorer.lastEdit()).toBeNull();
+  });
+
+  it("LEAVES THE BASELINE ALONE, so Restore baseline still undoes it", () => {
+    const baseline = cloneParameters(explorer.snapshot().parameters);
+    explorer.gradientStep(1);
+    expect(explorer.snapshot().parameters).not.toEqual(baseline);
+    explorer.restoreBaseline();
+    expect(explorer.snapshot().parameters).toEqual(baseline);
+  });
+
+  it("refuses a non-finite learning rate rather than filling the net with NaN", () => {
+    expect(() => explorer.gradientStep(Number.NaN)).toThrow(RangeError);
+    expect(() => explorer.gradientStep(Number.POSITIVE_INFINITY)).toThrow(RangeError);
   });
 });

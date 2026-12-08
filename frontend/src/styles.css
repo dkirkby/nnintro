@@ -462,6 +462,45 @@ h2.has-help { display: flex; align-items: center; gap: 8px; }
 }
 .param-zero { stroke: var(--ink-dim); stroke-width: 0.75; opacity: 0.5; }
 
+/* Parameters -> loss. The plot is the sweeps panel's twin -- same x axis,
+   same colour bar under it, same one curve in ink -- so it borrows those
+   classes outright and adds only what is its own. */
+.loss-editor { display: flex; flex-direction: column; gap: 6px; }
+.loss-figure { min-width: 0; }
+/* No output scale up the back of this one: the vertical axis is a loss,
+   which has no colour family (see view/colormap.ts -- there are two maps
+   and this is neither). A plain surface says so. */
+.loss-plot { background-color: var(--surface); }
+.loss-level {
+  stroke: var(--ink);
+  stroke-width: 0.8;
+  stroke-dasharray: 0.1 2.4;
+  stroke-linecap: round;
+}
+/* The gradient, drawn where it is true. Solid and a touch heavier than the
+   curve it touches, because it is a different kind of claim: the curve is
+   measured, the tangent is the derivative the STEP button will use. */
+.loss-tangent { stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; opacity: 0.55; }
+
+.loss-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+.step-button { font-weight: 600; letter-spacing: 0.06em; }
+.rate-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rate-label { font-size: 0.8rem; color: var(--ink-dim); }
+.rate-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.8rem;
+  cursor: pointer;
+  user-select: none;
+}
+
 /* The output bar's two markers, on a plot instead of on a strip: the
    prediction on the left, the probed sample's target on the right, each a
    slim ink triangle whose tip touches the frame at its own level. Drawn

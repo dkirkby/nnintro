@@ -24,11 +24,18 @@ import {
   type CatalogIndex,
   type Selection,
 } from "./model/catalog.js";
-import { parameterCurves } from "./model/curves.js";
+import { lossCurves, parameterCurves, type LossCurve } from "./model/curves.js";
 import { hiddenActivation } from "./model/evaluate.js";
 import { outputSlice, outputSurface, type Surface } from "./model/surface.js";
 import { thresholdLines } from "./model/thresholds.js";
-import { unitParameters, type Checkpoint, type LayerParameters } from "./model/types.js";
+import {
+  describeUnit,
+  readParameter,
+  unitParameters,
+  type Checkpoint,
+  type LayerParameters,
+  type ParameterRef,
+} from "./model/types.js";
 import { createExplorer, describeProvenance, type Explorer, type Snapshot } from "./state.js";
 import { createColorScale, niceLimit, outputLimit, type Palette } from "./view/colormap.js";
 import { createHelp, type Help } from "./view/help.js";
@@ -41,6 +48,7 @@ import {
   NODE_LEGEND,
   type DisplayMode,
 } from "./view/network.js";
+import { createParamLossView } from "./view/paramloss.js";
 import { createParamSpaceView } from "./view/paramspace.js";
 import { createSelector, describeArchitecture } from "./view/selector.js";
 import { createTensorsView } from "./view/tensors.js";
@@ -125,11 +133,14 @@ const PANELS: PanelSpec[] = [
     `,
   },
   {
-    id: "prediction",
-    title: "Prediction and loss",
-    rect: { x: 0, y: 48, w: 5, h: 16 },
-    limits: { minW: 2, maxW: 12, minH: 6, maxH: 50 },
-    body: `<div id="prediction"></div>`,
+    id: "paramloss",
+    title: "Parameters \u2192 loss",
+    rect: { x: 0, y: 48, w: 5, h: 22 },
+    limits: { minW: 3, maxW: 12, minH: 10, maxH: 60 },
+    body: `
+      <div id="param-loss"></div>
+      <p class="legend" id="loss-legend"></p>
+    `,
   },
   {
     id: "neuron",
@@ -201,6 +212,7 @@ async function start(): Promise<void> {
     inputs: app.querySelector<HTMLElement>("#input-legend")!,
     network: app.querySelector<HTMLElement>("#legend")!,
     params: app.querySelector<HTMLElement>("#param-legend")!,
+    loss: app.querySelector<HTMLElement>("#loss-legend")!,
     tensors: app.querySelector<HTMLElement>("#tensor-legend")!,
   };
   const helps: Help[] = (
@@ -208,6 +220,7 @@ async function start(): Promise<void> {
       ["inputs", legends.inputs, "Inputs → output"],
       ["network", legends.network, "Network"],
       ["params", legends.params, "Parameters → output"],
+      ["paramloss", legends.loss, "Parameters → loss"],
       ["tensors", legends.tensors, "Parameter Tensors"],
     ] as [string, HTMLElement, string][]
   ).map(([panel, legend, name]) => createHelp(workspace.panel(panel), legend, name));
@@ -234,6 +247,17 @@ async function start(): Promise<void> {
   // hidden layer's units switch, which is a question about the parameters
   // and not the one the map answers first. A reader who wants them asks.
   let showThresholds = false;
+  /**
+   * The learning rate, and the three stops it can take.
+   *
+   * A decade apart, and nothing stops the largest from overshooting a
+   * minimum and climbing the far wall: that is what a learning rate is
+   * for, and a reader who never sees it happen has not met the parameter.
+   * Like the other preferences it belongs to the reader, so it is held by
+   * the shell and survives a checkpoint switch.
+   */
+  const LEARNING_RATES = [0.01, 0.1, 1];
+  let eta = LEARNING_RATES[1];
   // And the two slices, which are the panel's second reading: ŷ along one
   // line through the probe, with the other input held. The map opens on its
   // own — ŷ over both inputs, with the room to be read — and the reader
@@ -457,7 +481,6 @@ async function start(): Promise<void> {
       onProbe: (probe) => explorer.setProbe(probe),
     });
     const inspector = createInspector({
-      prediction: app.querySelector("#prediction")!,
       neuron: app.querySelector("#neuron")!,
       setNeuronTitle: (title) => workspace.setTitle("neuron", title),
       activation,
@@ -465,11 +488,36 @@ async function start(): Promise<void> {
       targetName: dataset.targetName,
       inputNames: dataset.inputNames,
     });
+    /**
+     * Which parameter the reader has hold of, for as long as they do.
+     *
+     * Reported by the sweeps panel, whose sliders it is, and read by both
+     * that panel and the loss panel: they ink the same curve from the same
+     * gesture, so one of them cannot be the one that knows. Session-level
+     * rather than shell-level, because it names a parameter of *this*
+     * checkpoint's network.
+     */
+    let active: ParameterRef | null = null;
+
     const paramSpace = createParamSpaceView({
       container: app.querySelector("#param-space")!,
       legend: legends.params,
       outputName: isClassifier ? "z" : "ŷ",
       onEdit: (ref, value) => explorer.setParameter(ref, value),
+      onActive: (ref) => {
+        active = ref;
+        session?.render();
+      },
+    });
+    const paramLoss = createParamLossView({
+      container: app.querySelector("#param-loss")!,
+      legend: legends.loss,
+      rates: LEARNING_RATES,
+      onStep: (rate) => explorer.gradientStep(rate),
+      onLearningRate: (rate) => {
+        eta = rate;
+        session?.render();
+      },
     });
     const tensors = createTensorsView({ container: app.querySelector("#tensors")! });
 
@@ -477,6 +525,43 @@ async function start(): Promise<void> {
     // without one has none to draw: the box is greyed in place rather than
     // left live over a map it cannot change.
     inputToggles.setEnabled(THRESHOLDS, checkpoint.architecture.layerSizes.length > 2);
+
+    /**
+     * The loss sweeps, kept until the thing they were cut from changes.
+     *
+     * Far and away the most expensive thing on screen: one pass over the
+     * whole training split per swept value per parameter, where every
+     * other curve in the app is one forward pass per point. It depends on
+     * the parameters and on which unit is selected and on nothing else —
+     * not the probe, which this panel has no use for — so a probe drag,
+     * a toggle or a learning-rate change must not pay for it.
+     */
+    let lossCache:
+      | { parameters: LayerParameters[]; unit: string; curves: LossCurve[] }
+      | null = null;
+
+    function lossCurvesFor(snapshot: Snapshot, limit: number): LossCurve[] {
+      const refs = unitParameters(snapshot.parameters, snapshot.selection);
+      const unit = `${snapshot.selection === null ? "" : describeUnit(snapshot.selection)}@${limit}`;
+      if (
+        lossCache &&
+        lossCache.parameters === snapshot.parameters &&
+        lossCache.unit === unit
+      ) {
+        return lossCache.curves;
+      }
+      const curves = lossCurves(
+        snapshot.parameters,
+        activation,
+        dataset.task,
+        dataset.samples,
+        "train",
+        limit,
+        refs,
+      );
+      lossCache = { parameters: snapshot.parameters, unit, curves };
+      return curves;
+    }
 
     let cached: { parameters: LayerParameters[]; surface: Surface } | null = null;
 
@@ -563,6 +648,7 @@ async function start(): Promise<void> {
       });
       paramSpace.render(snapshot, {
         curves,
+        active,
         paramScale: palette.param,
         outputScale: palette.output,
         showSamples,
@@ -575,7 +661,20 @@ async function start(): Promise<void> {
           curves.flatMap((curve) => curve.outputs.map((value) => value * 1.05)),
         ),
       });
-      inspector.render(snapshot, explorer.lastEdit());
+      // The same unit's parameters again, against the training objective
+      // this time: one cut of the loss surface per parameter, with the
+      // slope of the one being worked read off the gradient of that same
+      // mean loss — the number STEP descends, so the tangent drawn here
+      // predicts the move that button makes.
+      paramLoss.render(snapshot, {
+        curves: lossCurvesFor(snapshot, palette.param.limit),
+        active,
+        slope:
+          active === null ? null : readParameter(snapshot.train.gradient, active),
+        paramScale: palette.param,
+        eta,
+      });
+      inspector.render(snapshot);
       syncNetworkControls();
       app.querySelector("#provenance")!.textContent = describeProvenance(snapshot.provenance);
       app.querySelector("#subtitle")!.textContent =
@@ -628,8 +727,8 @@ async function start(): Promise<void> {
     }
 
     // No running commentary on edits: an edit's before and after are in the
-    // panels themselves — the slider's own readout, and the comparison in
-    // "Prediction and loss" — and a line repeating them below the fold was
+    // panels themselves — the slider's own readout, and both parameter
+    // plots moving under it — and a line repeating them below the fold was
     // one more place to look.
     const unsubscribe = explorer.subscribe(render);
 

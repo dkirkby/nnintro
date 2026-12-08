@@ -77,7 +77,16 @@ const ANALYTIC_TARGETS: Record<string, (x: number[]) => number> = {
 export type Provenance =
   | { kind: "pretrained"; checkpointId: string }
   | { kind: "random"; seed: number }
-  | { kind: "modified"; from: Provenance; edits: number };
+  | { kind: "modified"; from: Provenance; edits: number }
+  /**
+   * Gradient steps taken in the browser.
+   *
+   * Counted but not labeled with the learning rate: η is a control on
+   * screen and can change between steps, so a provenance that recorded it
+   * would either lie about the earlier ones or grow a clause per rate. The
+   * honest bounded summary is how many steps were taken from what.
+   */
+  | { kind: "stepped"; from: Provenance; steps: number };
 
 export function describeProvenance(provenance: Provenance): string {
   switch (provenance.kind) {
@@ -88,6 +97,11 @@ export function describeProvenance(provenance: Provenance): string {
     case "modified": {
       const edits = provenance.edits === 1 ? "1 edit" : `${provenance.edits} edits`;
       return `Modified from ${describeProvenance(provenance.from)} — ${edits}`;
+    }
+    case "stepped": {
+      const steps =
+        provenance.steps === 1 ? "1 gradient step" : `${provenance.steps} gradient steps`;
+      return `${describeProvenance(provenance.from)} — ${steps}`;
     }
   }
 }
@@ -143,6 +157,8 @@ export interface Explorer {
   selectUnit(unit: UnitRef | null): void;
   setProbe(probe: Probe): void;
   setParameter(ref: ParameterRef, value: number): void;
+  /** One step of gradient descent on the training split, at this η. */
+  gradientStep(eta: number): void;
 
   loadPretrained(): void;
   randomize(seed?: number): void;
@@ -258,6 +274,12 @@ export function createExplorer(checkpoint: Checkpoint): Explorer {
       : { kind: "modified", from: provenance, edits: 1 };
   }
 
+  function markStepped(): Provenance {
+    return provenance.kind === "stepped"
+      ? { ...provenance, steps: provenance.steps + 1 }
+      : { kind: "stepped", from: provenance, steps: 1 };
+  }
+
   return {
     checkpoint,
     snapshot: () => current,
@@ -293,6 +315,37 @@ export function createExplorer(checkpoint: Checkpoint): Explorer {
       // comparison. Assigning after would hand them the previous edit.
       edit = { ref, before, after: value, previous: current };
       replace(writeParameter(parameters, ref, value), markModified());
+    },
+
+    /**
+     * One step of full-batch gradient descent on the training split.
+     *
+     * θ ← θ − η ∂L/∂θ, every parameter at once, where L is the **mean**
+     * training loss and the gradient is the gradient of that mean —
+     * `snapshot.train.gradient`, already computed for this state, never an
+     * average of per-example gradient magnitudes (PLAN.md section 5). The
+     * same number the sweeps panel draws its tangent from, so the tangent
+     * predicts the step the button takes.
+     *
+     * Nothing guards η: a step large enough to overshoot the minimum and
+     * climb the far wall is the thing a learning rate is for, and a reader
+     * who never sees it has not met the parameter.
+     */
+    gradientStep(eta) {
+      if (!Number.isFinite(eta)) {
+        throw new RangeError(`learning rate must be finite, got ${eta}`);
+      }
+      const gradient = current.train.gradient;
+      const next = parameters.map((layer, index) => ({
+        W: layer.W.map((row, out) =>
+          row.map((value, input) => value - eta * gradient[index].W[out][input]),
+        ),
+        b: layer.b.map((value, out) => value - eta * gradient[index].b[out]),
+      }));
+      // Not an edit: a step moves every parameter, so there is no single
+      // before-and-after for anything downstream to compare.
+      edit = null;
+      replace(next, markStepped());
     },
 
     loadPretrained() {
