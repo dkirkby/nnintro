@@ -28,19 +28,21 @@ segments (pure geometry, clipped to the domain) and the panel only draws
 them, like everything else it shows. Dotted, where the axes are dashed, so
 the two cannot be confused; a unit whose line misses the domain, or that
 has no line at all because both its input weights are zero, is left out
-rather than drawn degenerate. The panel's own `Thresholds` box turns them
-off, on by default, and is greyed **in place** for a network with no hidden
+rather than drawn degenerate. The panel's own `Thresholds` box brings them
+out — **off** when the panel opens, like the samples, because where the
+units switch is a question about the parameters rather than the one the map
+answers first — and is greyed **in place** for a network with no hidden
 layer. Only the first hidden layer has lines: a later unit reads
 activations rather than inputs, so its zero set is a folded curve rather
 than a line, and the output's own zero is the prediction, which the map
 already draws as a colour.
 
-The panel's **`Slices` box** puts both slices away, leaving the map with
-the whole figure. What is left is ŷ over both inputs with nothing holding
-either of them fixed — the panel's first reading, before "and along one
-line through the probe?" has been asked — and the map grows into the room,
-which is the other reason to reach for it. The slices' own **grid tracks
-collapse** (`.io-grid.is-map-only`), rather than their elements merely
+The panel's **`Slices` box** brings both slices out, and is **off** when
+the panel opens: the map then has the whole figure, which is ŷ over both
+inputs with nothing holding either of them fixed — the panel's first
+reading, before "and along one line through the probe?" has been asked —
+and it has the room, which is the other half of why that is the opening
+state. The slices' own **grid tracks collapse** (`.io-grid.is-map-only`), rather than their elements merely
 going invisible: a grid still sized for three plots would leave the map in
 a corner of it. The tracks are set to 0 rather than removed, so every
 `grid-area` still names the cell it did. The map, its two axis strips, the

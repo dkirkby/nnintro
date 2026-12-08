@@ -26,10 +26,15 @@ the colours stand for — every edge becomes the same medium grey line, every
 node the same ink disc, and a zero weight is no longer dotted, because
 faintness is a statement about a scale that is not being shown. What is
 left is the shape of the network, which is what a reader meeting it for the
-first time is actually looking at; the switches then build it back up,
-colours before numbers. With the parameters off the mode buttons have
-nothing to switch, so they are disabled in place (`sync`'s `modesLive` is
-the parameters shown *on a graph that is drawn*). The one thing that cannot
+first time is actually looking at — so that is the state the panel
+**opens** in: `Inputs`, `Output` and `Graph` checked, `Internal` and
+`Parameters` not. The switches then build the figure up, colours before
+numbers, and the reader who turned them on chose what each colour means
+before meeting it. Do not restore "every box starts checked": the opening
+figure would then be every number and every colour at once, which is the
+thing these five switches exist to take apart. With the parameters off the
+mode buttons have nothing to switch, so they are disabled in place
+(`sync`'s `modesLive` is the parameters shown *on a graph that is drawn*). The one thing that cannot
 just be inked over is the selection: an ink ring on an ink disc says
 nothing, so the selected node is turned inside out instead (`.is-plain.is-
 selected` in `styles.css`) and keeps the panel's own colour inside the ring
@@ -50,9 +55,9 @@ sometimes the only rows there are to measure. What is left is these
 inputs, that output, and something in between, which is the picture every
 *other* panel is already drawing; opening the box is what this panel adds.
 The internal numbers go away with the units they labelled, their own box
-still checked but greyed, because a number floating on a closed box belongs
-to nothing on screen. `Parameters` and the mode buttons are greyed with
-them, for the same reason.
+left as the reader set it but greyed, because a number floating on a closed
+box belongs to nothing on screen. `Parameters` and the mode buttons are
+greyed with them, for the same reason.
 
 The box is an **outline with a light fill**, not a block of ink: a mass
 between the nodes would read as a thing drawn in the figure rather than as

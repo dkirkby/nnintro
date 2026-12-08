@@ -218,26 +218,27 @@ async function start(): Promise<void> {
   // Off to begin with: the panel is there to be probed, and four hundred
   // dots answer the question before the student has asked it.
   let showSamples = false;
-  // All on: the explorer is about the parameters, so it opens showing
-  // them, and showing the network they belong to. They are here to be put
-  // away by a reader who wants the shape of the network on its own, wants
-  // the colours without the numbers over them, or wants the network closed
-  // up into a box with only its two ends showing — which is why these are
-  // the network panel's own controls rather than part of the row at the top.
+  // The network figure opens as the function's two ends and the shape
+  // between them: the inputs, the output, and the graph. The internal
+  // numbers and the parameter colours are off, so the first thing on
+  // screen is what the network *is* rather than every number it holds at
+  // once, and the reader builds the figure up from there — which is why
+  // these are the network panel's own controls rather than part of the row
+  // at the top.
   let showInputs = true;
-  let showInternal = true;
+  let showInternal = false;
   let showOutput = true;
-  let showParameters = true;
+  let showParameters = false;
   let showGraph = true;
-  // On as well, and for the same reason: the lines are where the first
-  // hidden layer's units switch, which is the most direct thing the map can
-  // say about the parameters. A reader who wants the surface alone turns
-  // them off.
-  let showThresholds = true;
+  // Off to begin with, like the samples: the lines are where the first
+  // hidden layer's units switch, which is a question about the parameters
+  // and not the one the map answers first. A reader who wants them asks.
+  let showThresholds = false;
   // And the two slices, which are the panel's second reading: ŷ along one
-  // line through the probe, with the other input held. A reader who wants
-  // the map alone — or the room to make it bigger — puts them away.
-  let showSlices = true;
+  // line through the probe, with the other input held. The map opens on its
+  // own — ŷ over both inputs, with the room to be read — and the reader
+  // brings the slices out when "and along one line?" is the question.
+  let showSlices = false;
 
   let session: Session | null = null;
   let selection: Selection = openingSelection(index);
@@ -250,6 +251,7 @@ async function start(): Promise<void> {
     // ends, the internal activations the working between them.
     [
       "Inputs",
+      showInputs,
       (next) => {
         showInputs = next;
         session?.render();
@@ -257,6 +259,7 @@ async function start(): Promise<void> {
     ],
     [
       INTERNAL,
+      showInternal,
       (next) => {
         showInternal = next;
         session?.render();
@@ -264,6 +267,7 @@ async function start(): Promise<void> {
     ],
     [
       "Output",
+      showOutput,
       (next) => {
         showOutput = next;
         session?.render();
@@ -271,6 +275,7 @@ async function start(): Promise<void> {
     ],
     [
       PARAMETERS,
+      showParameters,
       (next) => {
         showParameters = next;
         session?.render();
@@ -282,6 +287,7 @@ async function start(): Promise<void> {
     ],
     [
       GRAPH,
+      showGraph,
       (next) => {
         showGraph = next;
         session?.render();
@@ -309,6 +315,7 @@ async function start(): Promise<void> {
   const inputToggles = buildToggles(app.querySelector("#input-toggles")!, [
     [
       SLICES,
+      showSlices,
       (next) => {
         showSlices = next;
         session?.render();
@@ -316,6 +323,7 @@ async function start(): Promise<void> {
     ],
     [
       THRESHOLDS,
+      showThresholds,
       (next) => {
         showThresholds = next;
         session?.render();
@@ -789,8 +797,9 @@ function buildControls(
 interface Toggles {
   /**
    * Grey one out where it has nothing to act on, leaving it in place and
-   * still checked: a control that vanished would move the others out from
-   * under the pointer, and one left live and inert would lie.
+   * at whatever it was set to: a control that vanished would move the
+   * others out from under the pointer, and one left live and inert would
+   * lie.
    */
   setEnabled(name: string, enabled: boolean): void;
 }
@@ -802,26 +811,30 @@ interface Toggles {
  * The network's five — the numbers on each family of node, the parameters
  * the colours stand for, and the graph itself — are there to build the
  * figure up: the closed box first, then the shape of the network, then what
- * the parameters do to it, then the numbers themselves. The input panel's one puts the first hidden layer's
- * thresholds over the map. Like the other display preferences they belong
+ * the parameters do to it, then the numbers themselves. The input panel's two put
+ * the slices beside the map and the first hidden layer's thresholds over it.
+ * Like the other display preferences they belong
  * to the reader and are held by the shell, so a checkpoint switch does not
  * quietly turn them back on.
  *
- * Every box starts checked, which is what makes these switches for putting
- * something away rather than for finding it.
+ * Each box carries its own starting state, which the shell passes in from
+ * the variable the box writes to: the two must agree, and a box that opens
+ * checked while its variable is false would show a figure the control
+ * contradicts. Not all of them start checked, so some of these are
+ * switches for putting something away and some for bringing it out.
  */
 function buildToggles(
   container: HTMLElement,
-  boxes: [string, (next: boolean) => void][],
+  boxes: [string, boolean, (next: boolean) => void][],
 ): Toggles {
   const inputs = new Map<string, HTMLInputElement>();
   container.replaceChildren(
-    ...boxes.map(([name, set]) => {
+    ...boxes.map(([name, initial, set]) => {
       const label = document.createElement("label");
       label.className = "toggle";
       const box = document.createElement("input");
       box.type = "checkbox";
-      box.checked = true;
+      box.checked = initial;
       box.addEventListener("change", () => set(box.checked));
       label.append(box, document.createTextNode(` ${name}`));
       inputs.set(name, box);
