@@ -768,6 +768,28 @@ describe("the network's node colours", () => {
   let explorer: Explorer;
   let view: NetworkView;
 
+  /**
+   * Take hold of one parameter's slider, as a press on its thumb does.
+   *
+   * The panel draws one curve in ink -- the one whose slider is under the
+   * hand -- so a test about the dot, the name or the ink has to pick one
+   * up first. A press, not focus: that is the path every pointer takes,
+   * and the one browser that does not focus a range input on click still
+   * takes it.
+   */
+  function grab(index: number): HTMLInputElement {
+    const slider = Array.from(
+      container.querySelectorAll<HTMLInputElement>(".param-slider"),
+    )[index];
+    slider.dispatchEvent(new window.Event("pointerdown", { bubbles: true }));
+    return slider;
+  }
+
+  /** And let it go, wherever the pointer happens to be by then. */
+  function release(): void {
+    document.dispatchEvent(new window.Event("pointerup", { bubbles: true }));
+  }
+
   beforeEach(() => {
     container = document.createElement("div");
     document.body.replaceChildren(container);
@@ -885,6 +907,28 @@ describe("the parameters → output panel", () => {
     };
   }
 
+  /**
+   * Take hold of one parameter's slider, as a press on its thumb does.
+   *
+   * The panel draws one curve in ink -- the one whose slider is under the
+   * hand -- so a test about the dot, the name or the ink has to pick one
+   * up first. A press, not focus: that is the path every pointer takes,
+   * and the one browser that does not focus a range input on click still
+   * takes it.
+   */
+  function grab(index: number): HTMLInputElement {
+    const slider = Array.from(
+      container.querySelectorAll<HTMLInputElement>(".param-slider"),
+    )[index];
+    slider.dispatchEvent(new window.Event("pointerdown", { bubbles: true }));
+    return slider;
+  }
+
+  /** And let it go, wherever the pointer happens to be by then. */
+  function release(): void {
+    document.dispatchEvent(new window.Event("pointerup", { bubbles: true }));
+  }
+
   beforeEach(() => {
     container = document.createElement("div");
     document.body.replaceChildren(container);
@@ -905,7 +949,7 @@ describe("the parameters → output panel", () => {
     });
   });
 
-  it("DRAWS ONLY THE SELECTED UNIT's PARAMETERS, one curve and dot each", () => {
+  it("DRAWS ONLY THE SELECTED UNIT's PARAMETERS, one curve each", () => {
     explorer.selectUnit(WEIGHT_UNIT);
     const current = frame();
     view.render(explorer.snapshot(), current);
@@ -914,12 +958,62 @@ describe("the parameters → output panel", () => {
     const count = 1 + CHECKPOINT.architecture.layerSizes[0];
     expect(current.curves).toHaveLength(count);
     expect(container.querySelectorAll(".param-curve")).toHaveLength(count);
-    expect(container.querySelectorAll(".param-dot")).toHaveLength(count);
     expect(
       Array.from(container.querySelectorAll(".param-curve")).map((node) =>
         node.getAttribute("data-param"),
       ),
     ).toEqual(["b[0][1]", "W[0][1][0]", "W[0][1][1]"]);
+  });
+
+  it("INKS AND NAMES ONE CURVE, the one whose slider is under the hand", () => {
+    explorer.selectUnit(WEIGHT_UNIT);
+    view.render(explorer.snapshot(), frame());
+    // Nothing held: every curve is grey context, and a dot or a symbol
+    // would be a claim about a parameter nothing on screen has picked.
+    expect(container.querySelectorAll(".param-curve.is-current")).toHaveLength(0);
+    expect(container.querySelectorAll(".param-dot")).toHaveLength(0);
+    expect(container.querySelectorAll(".param-symbol")).toHaveLength(0);
+
+    // One at a time, whichever one it is -- and the dot, the symbol and the
+    // ink are all the same parameter.
+    for (const [index, key] of ["b[0][1]", "W[0][1][0]", "W[0][1][1]"].entries()) {
+      grab(index);
+      const inked = Array.from(container.querySelectorAll(".param-curve.is-current"));
+      expect(inked.map((node) => node.getAttribute("data-param"))).toEqual([key]);
+      expect(
+        Array.from(container.querySelectorAll(".param-dot")).map((node) =>
+          node.getAttribute("data-param"),
+        ),
+      ).toEqual([key]);
+      expect(
+        Array.from(container.querySelectorAll(".param-symbol")).map((node) =>
+          node.getAttribute("data-param"),
+        ),
+      ).toEqual([key]);
+      release();
+    }
+
+    // Let go and the claim goes with it.
+    expect(container.querySelectorAll(".param-curve.is-current")).toHaveLength(0);
+    expect(container.querySelectorAll(".param-dot")).toHaveLength(0);
+  });
+
+  it("KEEPS THE SLIDER IN THE DOCUMENT ACROSS AN EDIT, so a drag survives it", () => {
+    explorer.selectUnit(WEIGHT_UNIT);
+    view.render(explorer.snapshot(), frame());
+    const grid = container.firstElementChild;
+    const slider = grab(0);
+
+    // Every edit renders, so this ran on every step of every drag: the
+    // panel used to replace its own contents each time, which detaches the
+    // input and loses the pointer the browser had captured for it. The
+    // element under the pointer has to be the same element, still attached.
+    slider.value = "0.3";
+    slider.dispatchEvent(new window.Event("input", { bubbles: true }));
+    view.render(explorer.snapshot(), frame());
+    expect(slider.isConnected).toBe(true);
+    expect(container.firstElementChild).toBe(grid);
+    expect(container.querySelector(".param-slider")).toBe(slider);
   });
 
   it("EMPTIES WITH THE SELECTION, sliders included", () => {
@@ -944,11 +1038,18 @@ describe("the parameters → output panel", () => {
     expect(container.querySelectorAll(".param-slider").length).toBeGreaterThan(0);
   });
 
-  it("PUTS EVERY DOT ON THE OUTPUT LINE, which is the panel's whole claim", () => {
+  it("PUTS THE DOT ON THE OUTPUT LINE, whichever curve is held: the whole claim", () => {
+    explorer.selectUnit(WEIGHT_UNIT);
     view.render(explorer.snapshot(), frame());
     const level = Number(container.querySelector(".output-level")!.getAttribute("y1"));
-    for (const dot of Array.from(container.querySelectorAll(".param-dot"))) {
-      expect(Number(dot.getAttribute("cy"))).toBeCloseTo(level, 2);
+    // Each curve in turn, since every one of them passes through the
+    // current output at its own current value.
+    for (const index of [0, 1, 2]) {
+      grab(index);
+      const dots = Array.from(container.querySelectorAll(".param-dot"));
+      expect(dots).toHaveLength(1);
+      expect(Number(dots[0].getAttribute("cy"))).toBeCloseTo(level, 2);
+      release();
     }
   });
 
@@ -1033,14 +1134,21 @@ describe("the parameters → output panel", () => {
     expect(Number(sliders[1].value)).toBeCloseTo(CHECKPOINT.parameters[0].W[1][0], 6);
   });
 
-  it("names each curve at its dot, so the sliders and the lines match up", () => {
+  it("names the held curve at its dot, so the slider and the line match up", () => {
     explorer.selectUnit(WEIGHT_UNIT);
     view.render(explorer.snapshot(), frame());
-    expect(
-      Array.from(container.querySelectorAll(".param-symbol")).map(
+    // The symbol is the row's own name, so the slider under the hand and
+    // the line in ink are read as the same parameter.
+    const symbols = ["b", "w\u2080", "w\u2081"].map((symbol, index) => {
+      grab(index);
+      const drawn = Array.from(container.querySelectorAll(".param-symbol")).map(
         (node) => node.textContent,
-      ),
-    ).toEqual(["b", "w\u2080", "w\u2081"]);
+      );
+      release();
+      expect(drawn).toEqual([symbol]);
+      return symbol;
+    });
+    expect(symbols).toHaveLength(3);
   });
 
   it("REBUILDS THE ROWS when the selection moves to another unit", () => {
@@ -1076,12 +1184,15 @@ describe("the parameters → output panel", () => {
     view.render(explorer.snapshot(), frame());
     expect(Number(sliders[2].value)).toBeCloseTo(0.25, 6);
 
-    // The redrawn plot follows too: the dots are still on the line, which
-    // has moved with the output.
+    // The redrawn plot follows too: the edited parameter's dot is still on
+    // the line, which has moved with the output.
+    grab(2);
     const level = Number(container.querySelector(".output-level")!.getAttribute("y1"));
-    for (const dot of Array.from(container.querySelectorAll(".param-dot"))) {
-      expect(Number(dot.getAttribute("cy"))).toBeCloseTo(level, 2);
-    }
+    const dots = Array.from(container.querySelectorAll(".param-dot"));
+    expect(dots).toHaveLength(1);
+    expect(dots[0].getAttribute("data-param")).toBe("W[0][1][1]");
+    expect(Number(dots[0].getAttribute("cy"))).toBeCloseTo(level, 2);
+    release();
   });
 
   it("edits the bias from the top row", () => {

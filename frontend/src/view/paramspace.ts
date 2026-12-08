@@ -5,10 +5,16 @@
  * One line per parameter of the selected unit — its bias and every weight
  * feeding it, and nothing else — each the output as that parameter alone is
  * swept across the parameter scale with everything else (the other
- * parameters and the probe) held. A dot marks where each parameter actually
- * is, and since every curve passes through the current output at the current
- * value, the dots all land on the horizontal line. A line's slope under its
- * dot is ∂ŷ/∂θ, and a bend is a ReLU switching on or off.
+ * parameters and the probe) held.
+ *
+ * One of them at a time is in ink: the parameter whose slider the reader
+ * has hold of, named at a dot where it actually sits. Since every curve
+ * passes through the current output at its own current value, that dot is
+ * always on the horizontal output line, wherever along the axis it sits.
+ * The curve's slope under the dot is ∂ŷ/∂θ, and a bend is a ReLU switching
+ * on or off. The rest of the unit's parameters stay as grey context: they
+ * say what else belongs to this unit, and they all move when the one in
+ * ink is edited, since each is drawn with the others held.
  *
  * The parameter colour scale is the x axis, and under it one slider per
  * parameter on that same axis — the bias first, then the weights in the
@@ -23,8 +29,9 @@
  * Which makes this panel the network's output bar opened out: the same
  * scale, the same two marks on it — a triangle on the left at the
  * prediction, one on the right at the probed sample's target, each under
- * its own rotated name — with the width that bar does not have spent on
- * how the output moves as each of the unit's parameters is swept. The marks
+ * its own rotated name, and each with its level carried across the plot as
+ * the same dotted hairline — with the width that bar does not have spent
+ * on how the output moves as each of the unit's parameters is swept. The marks
  * are HTML beside the plot rather than more SVG inside it, because the
  * plot's own x axis is shared with the colour bar and the sliders below it
  * (one grid column, see `.param-editor`): anything drawn in the SVG's own
@@ -98,6 +105,8 @@ export interface ParamSpaceOptions {
 /** One parameter's row of controls, reused across renders while it lasts. */
 interface SliderRow {
   ref: ParameterRef;
+  /** `describeParameter(ref)`, which is how a row is named everywhere. */
+  key: string;
   name: HTMLElement;
   slider: HTMLInputElement;
   readout: HTMLElement;
@@ -165,28 +174,115 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
    */
   let rows: SliderRow[] = [];
 
+  /**
+   * Which slider the pointer is holding, and which one has the keyboard,
+   * as `describeParameter` keys. `active` is the first of the two that is
+   * set: the parameter the reader is working right now, which is the one
+   * curve drawn in ink.
+   *
+   * Two sources because neither alone covers both input methods. A pointer
+   * press is not the same thing as focus — Safari does not focus a range
+   * input when it is clicked, so focus alone would never light up there —
+   * and a keyboard user never presses a pointer at all, so the press alone
+   * would leave the arrow keys moving an unnamed grey line.
+   */
+  let held: string | null = null;
+  let focused: string | null = null;
+  let active: string | null = null;
+
+  /**
+   * The last thing drawn, so a press or a release can redraw it.
+   *
+   * Which curve is in ink is this view's own state rather than the
+   * explorer's: nothing was edited when a slider is merely picked up, so
+   * there is no new snapshot to render from and no reason to make one.
+   */
+  let last: { snapshot: Snapshot; frame: ParamSpaceFrame } | null = null;
+
+  function refresh(): void {
+    const next = held ?? focused;
+    if (next === active) return;
+    active = next;
+    if (last) render(last.snapshot, last.frame);
+  }
+
+  /** The row an event came from, so one listener serves every slider. */
+  function rowOf(target: EventTarget | null): SliderRow | undefined {
+    return rows.find((candidate) => candidate.slider === target);
+  }
+
+  function onInput(event: Event): void {
+    const row = rowOf(event.currentTarget);
+    if (!row) return;
+    const next = Number(row.slider.value);
+    if (Number.isFinite(next)) onEdit(row.ref, next);
+  }
+
+  /**
+   * A press picks the parameter up and holds it until the button comes up
+   * anywhere, which is where the browser's own drag ends too: the release
+   * is listened for on the document because it is allowed to happen far
+   * outside the slider.
+   */
+  function onPointerDown(event: Event): void {
+    const row = rowOf(event.currentTarget);
+    if (!row) return;
+    held = row.key;
+    document.addEventListener("pointerup", onPointerUp, { once: true });
+    document.addEventListener("pointercancel", onPointerUp, { once: true });
+    refresh();
+  }
+
+  function onPointerUp(): void {
+    held = null;
+    refresh();
+  }
+
+  function onFocus(event: Event): void {
+    focused = rowOf(event.currentTarget)?.key ?? null;
+    refresh();
+  }
+
+  function onBlur(event: Event): void {
+    const row = rowOf(event.currentTarget);
+    if (row && focused === row.key) focused = null;
+    refresh();
+  }
+
+  const LISTENERS: [string, (event: Event) => void][] = [
+    ["input", onInput],
+    ["pointerdown", onPointerDown],
+    ["focus", onFocus],
+    ["blur", onBlur],
+  ];
+
   function rowsFor(refs: ParameterRef[]): SliderRow[] {
     const wanted = refs.map(describeParameter).join("|");
-    if (rows.map((row) => describeParameter(row.ref)).join("|") === wanted) {
-      return rows;
+    if (rows.map((row) => row.key).join("|") === wanted) return rows;
+    for (const row of rows) {
+      for (const [type, handler] of LISTENERS) {
+        row.slider.removeEventListener(type, handler);
+      }
     }
-    for (const row of rows) row.slider.removeEventListener("input", onInput);
     rows = refs.map((ref) => {
+      const key = describeParameter(ref);
       const label = document.createElement("span");
       label.className = "param-row-name";
       label.textContent = parameterSymbol(ref);
-      label.title = describeParameter(ref);
+      label.title = key;
 
       const slider = document.createElement("input");
       slider.type = "range";
       slider.className = "param-slider";
-      slider.dataset.param = describeParameter(ref);
-      slider.addEventListener("input", onInput);
+      slider.dataset.param = key;
+      for (const [type, handler] of LISTENERS) {
+        slider.addEventListener(type, handler);
+      }
 
       const readout = document.createElement("span");
       readout.className = "param-row-value";
 
-      return { ref, name: label, slider, readout };
+      return { ref, key, name: label, slider, readout };
     });
     grid.replaceChildren(
       figure,
@@ -196,15 +292,8 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
     return rows;
   }
 
-  /** The row a slider belongs to, so one listener serves them all. */
-  function onInput(event: Event): void {
-    const row = rows.find((candidate) => candidate.slider === event.currentTarget);
-    if (!row) return;
-    const next = Number(row.slider.value);
-    if (Number.isFinite(next)) onEdit(row.ref, next);
-  }
-
   function render(snapshot: Snapshot, frame: ParamSpaceFrame): void {
+    last = { snapshot, frame };
     const { curves, paramScale: scale, outputScale, outputLimit, showSamples } = frame;
     const selection = snapshot.selection;
 
@@ -212,14 +301,14 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
       // The sliders go with the unit they edited: leaving them behind
       // would leave live controls for parameters nothing on screen names.
       rowsFor([]);
-      container.replaceChildren(empty);
+      show(empty);
       legend.textContent =
         "One curve per parameter of the selected unit, and one slider each " +
         "— so this panel is empty until a unit is selected. Click a node, " +
         "or any edge into it, in the Network panel.";
       return;
     }
-    container.replaceChildren(grid);
+    show(grid);
 
     // The background is the output scale over the axis this plot actually
     // spans, which is taller than that scale's own limit; values past it
@@ -267,28 +356,45 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
       marks.push(line(0, targetLevel, PLOT.width, targetLevel, "target-level"));
     }
 
-    // Curves first, then dots, then the symbols, so nothing a reader needs
-    // in order to tell two parameters apart can be buried by a later one.
-    for (const curve of curves) {
+    /**
+     * The one curve the reader is working, if any.
+     *
+     * Only that one is in ink, and only that one carries a dot and its
+     * name: with every curve named at once the plot was a thicket of
+     * symbols around the output line, and the question being asked is
+     * always about a single parameter — the one whose slider is under the
+     * hand. The others stay as grey context, which is what says they
+     * belong to the same unit and move when this one does.
+     */
+    const current = curves.find((curve) => describeParameter(curve.ref) === active) ?? null;
+
+    const draw = (curve: ParameterCurve, isCurrent: boolean): void => {
       const points = curve.values
         .map((value, index) => `${toX(value).toFixed(2)},${toY(curve.outputs[index]).toFixed(2)}`)
         .join(" ");
       const polyline = document.createElementNS(SVG, "polyline");
       polyline.setAttribute("points", points);
-      polyline.setAttribute("class", "param-curve");
+      polyline.setAttribute("class", isCurrent ? "param-curve is-current" : "param-curve");
       polyline.setAttribute("data-param", describeParameter(curve.ref));
       const title = document.createElementNS(SVG, "title");
       title.textContent = `${describeParameter(curve.ref)} swept`;
       polyline.append(title);
       marks.push(polyline);
-    }
+    };
+
+    // The grey ones first and the one in ink over them, so the curve being
+    // read is never crossed out by its own siblings.
     for (const curve of curves) {
+      if (curve !== current) draw(curve, false);
+    }
+    if (current) {
+      draw(current, true);
       const dot = document.createElementNS(SVG, "circle");
-      dot.setAttribute("cx", toX(curve.current).toFixed(2));
-      dot.setAttribute("cy", toY(curve.output).toFixed(2));
+      dot.setAttribute("cx", toX(current.current).toFixed(2));
+      dot.setAttribute("cy", toY(current.output).toFixed(2));
       dot.setAttribute("r", "3.5");
       dot.setAttribute("class", "param-dot");
-      dot.setAttribute("data-param", describeParameter(curve.ref));
+      dot.setAttribute("data-param", describeParameter(current.ref));
       marks.push(dot);
     }
     // The output line can sit anywhere, including hard against an edge, so
@@ -300,17 +406,17 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
     const symbolY = clamp(roomAbove ? level - 7 : level + 14, 20, PLOT.height - 14);
     const labelY = clamp(roomAbove ? level + 14 : level - 6, 10, PLOT.height - 4);
 
-    for (const curve of curves) {
-      // Beside the dot, which is on the output line, so each symbol sits at
+    if (current) {
+      // Beside the dot, which is on the output line, so the symbol sits at
       // its own parameter's value along the axis — pulled in from the ends,
       // where a parameter at the limit would otherwise be half cut off.
       const symbol = document.createElementNS(SVG, "text");
-      symbol.setAttribute("x", clamp(toX(curve.current), 9, PLOT.width - 9).toFixed(2));
+      symbol.setAttribute("x", clamp(toX(current.current), 9, PLOT.width - 9).toFixed(2));
       symbol.setAttribute("y", symbolY.toFixed(2));
       symbol.setAttribute("text-anchor", "middle");
       symbol.setAttribute("class", "param-symbol");
-      symbol.setAttribute("data-param", describeParameter(curve.ref));
-      symbol.textContent = parameterSymbol(curve.ref);
+      symbol.setAttribute("data-param", describeParameter(current.ref));
+      symbol.textContent = parameterSymbol(current.ref);
       marks.push(symbol);
     }
 
@@ -338,6 +444,10 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
       `${curves.length} parameters of ${describeUnit(selection)} swept ` +
         `one at a time; every curve passes through ${outputName} = ` +
         `${format(snapshot.trace.output)} at its current value.` +
+        (current === null
+          ? ""
+          : ` ${parameterSymbol(current.ref)} is the one being edited, ` +
+            `now ${format(current.current)}.`) +
         (marked === null
           ? ""
           : ` The probed sample's target is ${format(marked)}` +
@@ -371,17 +481,17 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
     name.textContent = "parameter value";
 
     for (const row of rowsFor(curves.map((curve) => curve.ref))) {
-      const curve = curves.find(
-        (candidate) => describeParameter(candidate.ref) === describeParameter(row.ref),
-      );
+      const curve = curves.find((candidate) => describeParameter(candidate.ref) === row.key);
       row.slider.min = String(-scale.limit);
       row.slider.max = String(scale.limit);
       row.slider.step = String(scale.limit / 500);
-      row.slider.setAttribute("aria-label", `value of ${describeParameter(row.ref)}`);
+      row.slider.setAttribute("aria-label", `value of ${row.key}`);
       if (!curve) continue;
-      // Not while it is being dragged: writing the value back mid-gesture
-      // fights the thumb.
-      if (document.activeElement !== row.slider) {
+      // Not into the slider being worked: writing the value back
+      // mid-gesture fights the thumb, and the value came from there in the
+      // first place. `held` as well as the focus test, since a pointer
+      // press is not focus everywhere (see above).
+      if (held !== row.key && document.activeElement !== row.slider) {
         row.slider.value = String(curve.current);
       }
       row.readout.textContent = format(curve.current);
@@ -390,27 +500,51 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
     legend.textContent =
       `Each line is one parameter of ${describeUnit(selection)} — its ` +
       `bias b and the weights wᵢ feeding it — swept across the scale above, ` +
-      `everything else held. Drag a slider to edit that parameter and move ` +
-      `its dot along its own curve; every other curve moves too, since they ` +
-      `are drawn with it held. Select another node or edge to change units. ` +
-      `This is the network panel's output bar opened out: the dashed line ` +
-      `and the triangle on the left are ${outputName} now` +
+      `everything else held. Take hold of a slider and its own curve goes ` +
+      `black and is named at its dot, so the line you are moving along is ` +
+      `the only one being claimed; the grey curves move too, since each is ` +
+      `drawn with the others held. Select another node or edge to change ` +
+      `units. This is the network panel's output bar opened out: the ` +
+      `triangle on the left, and the level it points at, are ${outputName} ` +
+      `now` +
       (marked === null
         ? `, and with the samples shown, probing one marks its target on ` +
           `the right as well.`
-        : `, the dotted line and the triangle on the right are the probed ` +
-          `sample's target, and the gap between them is what the loss is ` +
-          `made of.`);
+        : `, the triangle on the right is the probed sample's target, and ` +
+          `the gap between the two levels is what the loss is made of.`);
   }
 
   return {
     render,
     destroy() {
-      for (const row of rows) row.slider.removeEventListener("input", onInput);
+      document.removeEventListener("pointerup", onPointerUp);
+      document.removeEventListener("pointercancel", onPointerUp);
+      for (const row of rows) {
+        for (const [type, handler] of LISTENERS) {
+          row.slider.removeEventListener(type, handler);
+        }
+      }
       rows = [];
+      last = null;
       container.replaceChildren();
     },
   };
+
+  /**
+   * Put one of the panel's two faces up, and **only if it is not already
+   * there**.
+   *
+   * `replaceChildren` detaches what it replaces even when that is the same
+   * element, and an `<input type="range">` taken out of the document in
+   * mid-gesture loses the pointer the browser had captured for it: the
+   * thumb then stopped following the pointer after the first step, and a
+   * press that landed off the thumb tracked only while the pointer stayed
+   * over the slider. Every edit renders, so this ran on every step of every
+   * drag. Do not go back to replacing unconditionally.
+   */
+  function show(face: HTMLElement): void {
+    if (face.parentNode !== container) container.replaceChildren(face);
+  }
 }
 
 function clamp(value: number, low: number, high: number): number {

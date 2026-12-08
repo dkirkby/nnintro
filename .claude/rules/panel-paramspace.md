@@ -12,14 +12,27 @@ Moved out of `CLAUDE.md` so it loads only with the files it governs.
 "Parameters → output" superimposes one curve per parameter **of the selected
 unit** — its bias and the weights feeding it, nothing else: the output as
 that parameter alone is swept across the parameter scale, everything else
-held. Every curve passes through the current output at the current value, so
-**every dot lands on the horizontal output line** — the quickest check that
-the panel is right, and what `tests/view.dom.test.ts` asserts. Each curve is
-named at its dot (`b`, `w₀`, …) and has one slider under the plot in the
-same order. The parameter colour bar is that panel's x axis, its background
-is the output scale stood up (so a curve's height and the colour behind it
-are the same number), and the plot, the bar and every slider share one grid
-column so all of them are the same axis. Those sliders are now the only way
+held. Each has one slider under the plot, in the same order.
+
+**One curve at a time is in ink**, and it is the one whose slider is under
+the hand: that curve alone is black, carries a dot at its current value and
+is named there (`b`, `w₀`, …), and the rest are grey context — no dot, no
+name. The question being asked is always about one parameter, the one being
+moved; the others are there to say what else belongs to this unit and to
+show that they move too. Every curve passes through the current output at
+its own current value, so **the dot lands on the horizontal output line**
+whichever curve is held and wherever along the axis it sits — the quickest
+check that the panel is right, and what `tests/view.dom.test.ts` asserts,
+one curve at a time. "Under the hand" is a pointer **press** or keyboard
+focus, tracked separately: Safari does not focus a range input when it is
+clicked, so focus alone would never light anything up there, and a keyboard
+user never presses a pointer at all. Let go and click elsewhere and the
+panel goes back to all grey, which is its resting state.
+
+The parameter colour bar is that panel's x axis, its background is the
+output scale stood up (so a curve's height and the colour behind it are the
+same number), and the plot, the bar and every slider share one grid column
+so all of them are the same axis. Those sliders are now the only way
 to edit a parameter: the inspector's parameter table and its per-parameter
 restore button are **removed**, so values beyond the ends of that axis are
 unreachable until something replaces them.
@@ -32,13 +45,16 @@ triangle on the right at that sample's target under a rotated "target".
 Both marks are named, where the bar names only its target, because here
 there are two of them on one scale and a lone word would leave the other
 mark to be guessed; the words rather than `ŷ`/`z`, which the plot already
-prints with the value. The gap between the short-dashed prediction level
-and the dotted target level is what the loss is made of;
-the width the bar does not have is spent on how the output moves as each
-parameter of the unit is swept. Both levels are hairlines, because the
-triangles are what point them out. A classifier's target goes to the end
-of the axis its class wants and a regression target off this fitted axis
-is pinned to the end it ran past, with the real number in the marker's
+prints with the value. The gap between the two levels is what the loss is
+made of; the width the bar does not have is spent on how the output moves
+as each parameter of the unit is swept. Both levels are the **same dotted
+hairline**: they are two readings on one scale and the gap is the thing to
+be seen, so a difference in line style would draw a distinction where none
+is meant, and what says which is which is the named triangle each of them
+runs into. (The prediction's was short-dashed and the target's dotted;
+that is what was changed, so do not reintroduce it.) A classifier's target
+goes to the end of the axis its class wants and a regression target off
+this fitted axis is pinned to the end it ran past, with the real number in the marker's
 tooltip — the same rule as the bar's `barY`. The marks are **HTML beside
 the plot, positioned out of flow** (`.param-marker`, `.param-target-label`),
 not more SVG inside it: the plot's own units are its x axis, which is
@@ -50,11 +66,25 @@ naming the panel where a unit is picked. Every mark in here is about one
 unit — the curves, the dots, the sliders — so a plot of the prediction
 alone would be a different panel wearing this one's frame; and the sliders
 go with it, because live controls for parameters nothing on screen names are
-worse than none. `rowsFor([])` is what drops them, so their `input`
-listeners go too.
+worse than none. `rowsFor([])` is what drops them, so the four listeners on
+each slider go too.
 
-## An invariant that is easy to break
+## Invariants that are easy to break
 
+- **The panel must not replace its own contents on a render.** `show()`
+  puts up the grid or the empty line *only if it is not already there*,
+  because `replaceChildren` detaches what it replaces even when that is the
+  same element — and an `<input type="range">` taken out of the document
+  mid-gesture loses the pointer the browser had captured for it. Every edit
+  renders, so the unconditional version ran on every step of every drag:
+  the thumb moved one step and then stopped following the pointer, and a
+  press that landed off the thumb tracked only while the pointer stayed
+  over the slider. Native range inputs already do the right thing — a drag
+  continues until the button comes up, wherever the pointer goes — so
+  nothing here reimplements dragging; the only requirement is to leave the
+  element alone. For the same reason the rows are rebuilt only when the
+  selected unit's parameters change, and a slider's value is not written
+  back while that slider is the one being worked.
 - **The parameters-to-output axis is fitted to the selected unit's sweeps,
   with 5% headroom.** It is the one axis in the app that is *not* a fixed
   scale, because a dead ReLU's sweeps move the output by almost nothing and
