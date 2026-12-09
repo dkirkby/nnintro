@@ -448,6 +448,13 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
     const glow = document.createElementNS(SVG, "g");
     glow.setAttribute("class", "selection-glow");
     glow.setAttribute("aria-hidden", "true");
+    // The halo, which is blurred, and the corridor punched back out of it
+    // for each edge to be drawn in, which is not. See `cutouts` below.
+    const halo = document.createElementNS(SVG, "g");
+    halo.setAttribute("class", "glow-halo");
+    const cutouts = document.createElementNS(SVG, "g");
+    cutouts.setAttribute("class", "glow-cutout");
+    glow.append(halo, cutouts);
 
     const targets = document.createElementNS(SVG, "g");
     targets.setAttribute("class", "edge-targets");
@@ -465,10 +472,22 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
         const drawn = showParameters
           ? strokeWidth(value ?? 0, scale.limit)
           : PLAIN_EDGE_WIDTH;
-        const halo = document.createElementNS(SVG, "line");
-        setLine(halo, edge);
-        halo.setAttribute("stroke-width", (drawn + 2 * GLOW_SPREAD).toFixed(2));
-        glow.append(halo);
+        const band = document.createElementNS(SVG, "line");
+        setLine(band, edge);
+        band.setAttribute("stroke-width", (drawn + 2 * GLOW_SPREAD).toFixed(2));
+        halo.append(band);
+        // And the corridor the edge itself will be drawn in, filled with
+        // the panel's own colour. nnet-svg draws every edge at
+        // `stroke-opacity: 0.25`, so an edge is a window: the halo under
+        // it came through at three quarters strength and the selected
+        // edges read as amber bands with no weight colour left in them.
+        // Painting the panel back in first is what a mask would do, for
+        // a fraction of the machinery, and leaves the edge looking
+        // exactly as it does anywhere else.
+        const corridor = document.createElementNS(SVG, "line");
+        setLine(corridor, edge);
+        corridor.setAttribute("stroke-width", drawn.toFixed(2));
+        cutouts.append(corridor);
       }
 
       const target = document.createElementNS(SVG, "line");
@@ -484,17 +503,18 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
 
     // The selected node's own halo, in the same layer: under the edges
     // too, so an edge arriving at the node is drawn over it rather than
-    // through a wash of amber.
+    // through a wash of amber. It needs no corridor punched out of it --
+    // a node's disc is opaque, unlike an edge.
     for (const item of layout.items) {
       if (item.kind !== "node" || !sameUnit(nodeUnit(item), selection)) continue;
-      const halo = document.createElementNS(SVG, "circle");
-      halo.setAttribute("cx", item.x.toFixed(2));
-      halo.setAttribute("cy", item.y.toFixed(2));
-      halo.setAttribute(
+      const ring = document.createElementNS(SVG, "circle");
+      ring.setAttribute("cx", item.x.toFixed(2));
+      ring.setAttribute("cy", item.y.toFixed(2));
+      ring.setAttribute(
         "r",
         (layout.nodeRadius + layout.nodeStrokeWidth / 2 + GLOW_SPREAD).toFixed(2),
       );
-      glow.append(halo);
+      halo.append(ring);
     }
 
     svg.insertBefore(glow, edges);

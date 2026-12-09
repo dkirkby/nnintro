@@ -141,18 +141,33 @@ anything else was not aimed at the figure.
   ramps from 2.2 to 7 user units over the scale; the floor is that high
   because the view box (680 units) is wider than the panel that renders it,
   so a 1-unit stroke lands under a pixel and reads as nothing at all.
-- **Selection is an amber halo, drawn in a layer UNDER `.dn-edges`.**
-  `.selection-glow` holds one wide amber line per selected edge and one
-  disc under the selected node, and the group is blurred as a whole
-  (`styles.css`). The layer is what matters. The first version was a CSS
-  `drop-shadow` on the selected elements themselves, which paints at each
-  element's own place in the stacking order: a selected edge's amber went
-  over every edge drawn before it, and over the margins of its own
-  colour. An edge's colour is a weight. Drawn underneath, the halo is only
-  ever seen where it reaches past what it is around, and the edge keeps
-  its own colour *and* its own thickness at full strength — which was the
-  point of the rails this replaced, too. A selection is still one node
-  plus every incoming edge, never a lone edge.
+- **Selection is an amber halo, drawn in a layer UNDER `.dn-edges`, with
+  each edge's own corridor punched back out of it.** `.selection-glow`
+  holds two sub-groups: `.glow-halo`, one wide amber line per selected
+  edge and one disc under the selected node, blurred together; and
+  `.glow-cutout`, a sharp opaque line per selected edge at exactly the
+  edge's own width, in `--surface-2`.
+  Both halves are load-bearing, and each fixes a different way the first
+  attempts failed.
+  **Under the edges**, because a CSS `drop-shadow` on the selected
+  elements themselves paints at each element's own place in the stacking
+  order: a selected edge's amber went over every edge drawn before it and
+  over the margins of its own colour.
+  **The corridor**, because being underneath is not enough —
+  **nnet-svg draws every edge at `stroke-opacity: 0.25`**
+  (`renderSvg.js`), so an edge is a window, not a lid. The halo came
+  through it at three quarters strength and the selected edges read as
+  solid amber bands with no weight colour left in them, which is what
+  being underneath was supposed to prevent. Painting the panel's own
+  colour back in first is a mask without the machinery. It must be
+  `--surface-2`, the colour the diagram actually sits on, not `--surface`:
+  with the lighter token the selected edges read a shade paler than their
+  siblings. (`.dn-node-label`'s halo uses the same token for the same
+  reason.) A node needs no corridor — its disc is opaque.
+  The upshot is that an edge keeps its own colour *and* its own thickness
+  at full strength, which was the point of the rails this replaced too,
+  and a selection is still one node plus every incoming edge, never a
+  lone edge.
   Three numbers hold it together. `GLOW_SPREAD` is 2.5 user units, a
   margin rather than a band: an edge at a tenth of the scale is a
   2.9-unit near-white line, and a halo much wider than that is what the

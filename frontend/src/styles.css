@@ -750,16 +750,29 @@ h2.has-help { display: flex; align-items: center; gap: 8px; }
    The blur is in user units, since a CSS filter on an SVG element is
    resolved in that element's own coordinates: the same 680-unit box
    everything else in the diagram is measured in. */
-.selection-glow {
+.selection-glow { pointer-events: none; }
+.glow-halo {
   filter: blur(2px);
   opacity: 0.6;
-  pointer-events: none;
 }
-.selection-glow line {
+.glow-halo line {
   stroke: var(--highlight);
   stroke-linecap: round;
 }
-.selection-glow circle { fill: var(--highlight); }
+.glow-halo circle { fill: var(--highlight); }
+/* The corridor each selected edge is drawn in, painted back in the
+   panel's own colour over the halo and under the edge. Sharp, opaque, and
+   exactly the edge's own width: nnet-svg draws edges at
+   `stroke-opacity: 0.25`, so without this the halo shows through the very
+   edge it is meant to be outside of.
+   `--surface-2`, not `--surface`: this has to be the colour the diagram
+   actually sits on, which is the panel's (`.panel` above), or the
+   selected edges read a shade paler than their siblings -- the one thing
+   this is here to prevent. */
+.glow-cutout line {
+  stroke: var(--surface-2);
+  stroke-linecap: round;
+}
 /* With every node a solid ink disc, an ink number on top of one is
    unreadable: the label is knocked out instead, the panel's colour haloed
    in ink so the part that overruns the disc still reads against the panel.
