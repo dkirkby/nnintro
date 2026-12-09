@@ -141,24 +141,28 @@ anything else was not aimed at the figure.
   ramps from 2.2 to 7 user units over the scale; the floor is that high
   because the view box (680 units) is wider than the panel that renders it,
   so a 1-unit stroke lands under a pixel and reads as nothing at all.
-- **Selection is an amber glow, and nothing is drawn to make it.** The
-  selected unit's node and every edge feeding it get `.is-selected` from
-  the renderer's own attribute hooks, and `styles.css` hangs a CSS
-  `drop-shadow` pair on that class. There is no overlay group, no rails,
-  no ring: the view's whole contribution is a class name, and the mark is
-  around what is already drawn rather than over or beside it. So an edge
-  keeps its own colour *and* its own thickness, which was the point of the
-  rails too, and a selection is still one node plus every incoming edge,
-  never a lone edge.
-  Two details are load-bearing. The lengths are **user units**, because a
-  CSS filter on an SVG element resolves in that element's own coordinate
-  system — the 680-unit box, not screen pixels — so the glow scales with
-  the diagram like everything else in it. And an **edge's glow is tighter
-  than a node's** (1.5/3.5 against 2/7): an edge is a long thin band of a
-  parameter colour with the halo running its whole length, so a wide one
-  sits against that magenta or green far enough to tint how it reads,
-  which is the one thing an edge's colour has to keep saying. A node is a
-  disc with room around it and the wide falloff costs nothing.
+- **Selection is an amber halo, drawn in a layer UNDER `.dn-edges`.**
+  `.selection-glow` holds one wide amber line per selected edge and one
+  disc under the selected node, and the group is blurred as a whole
+  (`styles.css`). The layer is what matters. The first version was a CSS
+  `drop-shadow` on the selected elements themselves, which paints at each
+  element's own place in the stacking order: a selected edge's amber went
+  over every edge drawn before it, and over the margins of its own
+  colour. An edge's colour is a weight. Drawn underneath, the halo is only
+  ever seen where it reaches past what it is around, and the edge keeps
+  its own colour *and* its own thickness at full strength — which was the
+  point of the rails this replaced, too. A selection is still one node
+  plus every incoming edge, never a lone edge.
+  Three numbers hold it together. `GLOW_SPREAD` is 2.5 user units, a
+  margin rather than a band: an edge at a tenth of the scale is a
+  2.9-unit near-white line, and a halo much wider than that is what the
+  reader sees instead of the edge. The group's opacity is 0.6 for the same
+  reason — a 90%-of-scale edge shows its green core clearly through the
+  rims, which is where an edge's colour is actually saying something,
+  while a 6% edge goes mostly amber and loses nothing it had. And the
+  blur is in **user units**, because a CSS filter on an SVG element
+  resolves in that element's own coordinate system — the 680-unit box,
+  not screen pixels — so the halo scales with the diagram.
   This replaced "selection is black, never the accent" at the user's
   request. Amber is `--highlight`, shared with the tensor panel's band and
   the loss panel's tangent: one colour for everything that points at

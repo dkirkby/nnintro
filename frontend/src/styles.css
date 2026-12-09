@@ -741,17 +741,25 @@ h2.has-help { display: flex; align-items: center; gap: 8px; }
    A glow needs nothing of the shape it is around: it works on a coloured
    node, on an ink one with the parameters off, and on an edge of any
    weight, which is three cases that each used to need their own rule. */
-.dn-node.is-selected {
-  filter: drop-shadow(0 0 2px var(--highlight)) drop-shadow(0 0 7px var(--highlight));
+/* The selection's halo: one amber shape per selected edge and one for the
+   selected node, blurred as a layer. The group is inserted UNDER
+   nnet-svg's `.dn-edges` (see view/network.ts), so the only part of it
+   ever seen is the margin reaching past what it is around -- an edge
+   keeps its own colour at full strength, which is a weight and has to
+   stay readable as one.
+   The blur is in user units, since a CSS filter on an SVG element is
+   resolved in that element's own coordinates: the same 680-unit box
+   everything else in the diagram is measured in. */
+.selection-glow {
+  filter: blur(2px);
+  opacity: 0.6;
+  pointer-events: none;
 }
-/* An edge's glow is tighter than a node's. An edge is a long thin band of
-   a parameter colour and the halo runs the whole length of it, so a wide
-   one sits against the weight's own magenta or green far enough to tint
-   how it reads -- the one thing the colour has to keep saying. A node is
-   a disc with room around it, where the wide falloff costs nothing. */
-.dn-edge.is-selected {
-  filter: drop-shadow(0 0 1.5px var(--highlight)) drop-shadow(0 0 3.5px var(--highlight));
+.selection-glow line {
+  stroke: var(--highlight);
+  stroke-linecap: round;
 }
+.selection-glow circle { fill: var(--highlight); }
 /* With every node a solid ink disc, an ink number on top of one is
    unreadable: the label is knocked out instead, the panel's colour haloed
    in ink so the part that overruns the disc still reads against the panel.

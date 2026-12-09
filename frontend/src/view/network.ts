@@ -59,6 +59,20 @@ export const DISPLAY_MODES: { id: DisplayMode; label: string; legend: string }[]
  */
 const PLAIN_EDGE_WIDTH = 3.6;
 
+/**
+ * How far the selection's halo reaches past what it is around, in user
+ * units, and how far it is then blurred (`.selection-glow` in styles.css
+ * does the blurring).
+ *
+ * A margin, not a band. It is drawn *under* the edges and the nodes, so
+ * only the part reaching past them is ever seen -- but an edge at a tenth
+ * of the scale is a 2.9-unit near-white line, and a halo much wider than
+ * that is what the reader sees instead of the edge. Two and a half units
+ * leaves the strong edges, the ones whose colour is actually saying
+ * something, clearly themselves.
+ */
+const GLOW_SPREAD = 2.5;
+
 /** The half of the legend that does not change with the mode. */
 export const NODE_LEGEND =
   "Node fill is a unit's bias, the output unit's included — one map, the " +
@@ -394,6 +408,8 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
         svg,
         snapshot,
         mode,
+        mode === "contributions" ? contributionScale : palette.param,
+        showParameters,
       );
     } else {
       closeUp(svg);
@@ -405,18 +421,33 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
   }
 
   /**
-   * One layer the renderer does not provide: a wide transparent line over
-   * each edge so a hairline is still clickable. It goes between the edges
-   * and the nodes, or it would swallow clicks meant for a node.
+   * Two layers the renderer does not provide: the selection's halo, under
+   * everything it is a halo for, and a wide transparent line over each
+   * edge so a hairline is still clickable. The targets go between the
+   * edges and the nodes, or they would swallow clicks meant for a node.
    *
-   * The selection used to be drawn here too, as rails alongside each
-   * selected edge. It is a CSS glow on the edge itself now, which the
-   * renderer's own `.is-selected` class is enough to ask for.
+   * **The halo has to be its own layer under `.dn-edges`.** As a CSS
+   * filter on the selected elements themselves it was painted at each
+   * one's own place in the stacking order, so a selected edge's amber
+   * washed over every edge drawn before it and over its own colour's
+   * margins — and an edge's colour is a weight, which is the one thing it
+   * has to keep saying. Drawn underneath, the halo is only ever seen
+   * where it reaches past what it is around.
    */
-  function decorate(svg: SVGSVGElement, snapshot: Snapshot, mode: DisplayMode): void {
+  function decorate(
+    svg: SVGSVGElement,
+    snapshot: Snapshot,
+    mode: DisplayMode,
+    scale: ColorScale,
+    showParameters: boolean,
+  ): void {
     const edges = svg.querySelector(".dn-edges");
     if (!edges) return;
-    const { parameters, trace } = snapshot;
+    const { selection, parameters, trace } = snapshot;
+
+    const glow = document.createElementNS(SVG, "g");
+    glow.setAttribute("class", "selection-glow");
+    glow.setAttribute("aria-hidden", "true");
 
     const targets = document.createElementNS(SVG, "g");
     targets.setAttribute("class", "edge-targets");
@@ -427,6 +458,18 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
         mode === "contributions"
           ? edgeContribution(parameters, trace.act, edge)
           : edgeWeight(parameters, edge);
+
+      if (sameUnit(edgeUnit(edge), selection)) {
+        // The edge's own width plus the spread, so the halo is a margin
+        // either side of it however thick the weight made it.
+        const drawn = showParameters
+          ? strokeWidth(value ?? 0, scale.limit)
+          : PLAIN_EDGE_WIDTH;
+        const halo = document.createElementNS(SVG, "line");
+        setLine(halo, edge);
+        halo.setAttribute("stroke-width", (drawn + 2 * GLOW_SPREAD).toFixed(2));
+        glow.append(halo);
+      }
 
       const target = document.createElementNS(SVG, "line");
       setLine(target, edge);
@@ -439,6 +482,22 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
       targets.append(target);
     }
 
+    // The selected node's own halo, in the same layer: under the edges
+    // too, so an edge arriving at the node is drawn over it rather than
+    // through a wash of amber.
+    for (const item of layout.items) {
+      if (item.kind !== "node" || !sameUnit(nodeUnit(item), selection)) continue;
+      const halo = document.createElementNS(SVG, "circle");
+      halo.setAttribute("cx", item.x.toFixed(2));
+      halo.setAttribute("cy", item.y.toFixed(2));
+      halo.setAttribute(
+        "r",
+        (layout.nodeRadius + layout.nodeStrokeWidth / 2 + GLOW_SPREAD).toFixed(2),
+      );
+      glow.append(halo);
+    }
+
+    svg.insertBefore(glow, edges);
     edges.after(targets);
   }
 
