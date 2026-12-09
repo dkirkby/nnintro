@@ -21,10 +21,12 @@
      which is near the surface colour through the middle, so a line as pale
      as a border would vanish exactly where the curves crowd together. */
   --curve-idle: oklch(72% 0.012 250);
-  /* The tangent, and anything else drawn as a construction rather than as
-     a value. Amber: clear of the param map's magenta/green and the output
-     map's red/blue, so it cannot be read as either quantity. */
-  --construction: oklch(62% 0.16 75);
+  /* The one colour that points at things rather than measuring them: the
+     selected unit's glow in the network diagram, its slots in the tensor
+     panel, and the tangent on the loss sweeps. Amber: clear of the param
+     map's magenta/green and the output map's red/blue, so wherever it
+     turns up it cannot be read as a quantity on either scale. */
+  --highlight: oklch(62% 0.16 75);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -41,7 +43,7 @@
     --accent: oklch(75% 0.15 160);
     --blocked: oklch(45% 0.02 250);
     --curve-idle: oklch(48% 0.012 250);
-    --construction: oklch(78% 0.15 80);
+    --highlight: oklch(78% 0.15 80);
   }
 }
 
@@ -58,7 +60,7 @@
   --accent: oklch(75% 0.15 160);
   --blocked: oklch(45% 0.02 250);
   --curve-idle: oklch(48% 0.012 250);
-  --construction: oklch(78% 0.15 80);
+  --highlight: oklch(78% 0.15 80);
 }
 
 * { box-sizing: border-box; }
@@ -532,14 +534,14 @@ h2.has-help { display: flex; align-items: center; gap: 8px; }
   stroke-dasharray: 0.1 2.4;
   stroke-linecap: round;
 }
-/* The gradient, drawn where it is true. In the construction colour, not in
+/* The gradient, drawn where it is true. In the highlight colour, not in
    ink: a grey-black segment over a black curve read as a thicker piece of
    the same line, and this is a different kind of claim -- the curve is
    measured, the tangent is the derivative the STEP button will use. The
    hue is in neither colour family, so it cannot be mistaken for a
    parameter or an output (see view/colormap.ts). */
 .loss-tangent {
-  stroke: var(--construction);
+  stroke: var(--highlight);
   stroke-width: 2.6;
   stroke-linecap: round;
 }
@@ -654,7 +656,11 @@ h2.has-help { display: flex; align-items: center; gap: 8px; }
 .tensor-dot { fill: var(--ink-dim); opacity: 0.45; }
 /* Selection is black here too: the band is an ink wash, not a colour that
    could be mistaken for a value on one of the two parameter scales. */
-.tensor-band { fill: var(--ink); fill-opacity: 0.13; }
+/* The selected unit's own slots, in the same amber the diagram glows that
+   unit in: the two panels are saying one thing, so they say it in one
+   colour. Shaded rather than glowing, because these are rectangles in a
+   grid of rectangles and a glow would bleed into the neighbours. */
+.tensor-band { fill: var(--highlight); fill-opacity: 0.22; }
 .tensor-block { cursor: help; }
 .tensor-caption { font-size: 9px; fill: var(--ink-dim); }
 /* The two row names in the left gutter, rotated a quarter turn. Smaller than
@@ -725,20 +731,33 @@ h2.has-help { display: flex; align-items: center; gap: 8px; }
    for both, so a selection is one weight of line everywhere: the ring
    round the node is the same hairline as the rails beside its edges, and
    what marks the unit is the ink, not the weight. */
-.dn-node.is-selected { stroke: var(--ink); stroke-width: 1; }
-/* With the parameters off every node is the same ink, and an ink ring on
-   an ink disc says nothing. The selected unit is turned inside out
-   instead: the panel's own colour inside the ring it already has. The
-   selection is still black, never the accent. */
-.dn-node.is-plain.is-selected { fill: var(--surface); }
-/* And with every node a solid ink disc, an ink number on top of one is
+/* The selected unit, and every edge feeding it: an amber glow around what
+   is already drawn, nothing drawn over it. Two shadows rather than one, a
+   tight one for the edge and a wide one for the falloff, so the mark is
+   legible on a small node and still soft.
+   The lengths are user units, since a CSS filter on an SVG element is
+   resolved in that element's own coordinates -- the same 680-unit box
+   everything else in the diagram is measured in.
+   A glow needs nothing of the shape it is around: it works on a coloured
+   node, on an ink one with the parameters off, and on an edge of any
+   weight, which is three cases that each used to need their own rule. */
+.dn-node.is-selected {
+  filter: drop-shadow(0 0 2px var(--highlight)) drop-shadow(0 0 7px var(--highlight));
+}
+/* An edge's glow is tighter than a node's. An edge is a long thin band of
+   a parameter colour and the halo runs the whole length of it, so a wide
+   one sits against the weight's own magenta or green far enough to tint
+   how it reads -- the one thing the colour has to keep saying. A node is
+   a disc with room around it, where the wide falloff costs nothing. */
+.dn-edge.is-selected {
+  filter: drop-shadow(0 0 1.5px var(--highlight)) drop-shadow(0 0 3.5px var(--highlight));
+}
+/* With every node a solid ink disc, an ink number on top of one is
    unreadable: the label is knocked out instead, the panel's colour haloed
    in ink so the part that overruns the disc still reads against the panel.
-   The selected node is the exception and gets no such class, since being
-   turned inside out leaves the ordinary label legible on it. */
+   The selected node is no exception now -- it is an ink disc like the
+   rest, with the glow around it rather than a change of fill. */
 .dn-node-label.is-plain { fill: var(--surface); stroke: var(--ink); }
-.edge-outline { stroke: var(--ink); stroke-width: 1; }
-.edge-outline.is-faint { stroke-dasharray: 2 3; }
 
 /* A hairline is a poor click target, so every edge carries a wide
    transparent one, between the edges and the nodes so a node still wins. */

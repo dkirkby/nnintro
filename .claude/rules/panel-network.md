@@ -34,16 +34,16 @@ before meeting it. Do not restore "every box starts checked": the opening
 figure would then be every number and every colour at once, which is the
 thing these five switches exist to take apart. With the parameters off the
 mode buttons have nothing to switch, so they are disabled in place
-(`sync`'s `modesLive` is the parameters shown *on a graph that is drawn*). The one thing that cannot
-just be inked over is the selection: an ink ring on an ink disc says
-nothing, so the selected node is turned inside out instead (`.is-plain.is-
-selected` in `styles.css`) and keeps the panel's own colour inside the ring
-it already has. Selection is still black, never the accent. The numbers
-need the same treatment for the same reason: with the parameters off every
-other node is a solid ink disc, so its label is **knocked out** — the
-panel's colour, haloed in ink so the part that overruns the disc still
-reads against the panel (`.dn-node-label.is-plain`). The selected node is
-the one exception, being already inside out.
+(`sync`'s `modesLive` is the parameters shown *on a graph that is drawn*). The selection needs nothing
+special here any more: it is a glow *around* the node, so it reads on an
+ink disc exactly as it reads on a coloured one. (It used to be an ink
+ring, which says nothing on an ink disc, so the selected node was turned
+inside out to keep it. Both are gone.) The numbers do still need
+treatment: with the parameters off every node is a solid ink disc, so its
+label is **knocked out** — the panel's colour, haloed in ink so the part
+that overruns the disc still reads against the panel
+(`.dn-node-label.is-plain`). Every label, the selected unit's included,
+since its node is now an ink disc like the rest.
 
 `Graph` goes one step further than `Parameters`: it takes the **diagram**
 away and leaves the function. The edges and the hidden units close up into
@@ -141,12 +141,25 @@ anything else was not aimed at the figure.
   ramps from 2.2 to 7 user units over the scale; the floor is that high
   because the view box (680 units) is wider than the panel that renders it,
   so a 1-unit stroke lands under a pixel and reads as nothing at all.
-- **Selection is black, never the accent.** The accent green is a parameter
-  colour now. The selected unit's node takes a thin ink outline of its own;
-  each edge feeding it keeps its own colour *and* its own thickness and is
-  railed by two thin ink lines, one along each side, offset along the edge's
-  normal in a group inserted before `.dn-edges`. So a selection is one node
-  plus one rail pair per incoming edge, never a lone edge. One hairline does
-  all of it — the ring round the node is the same width as the rails beside
-  its edges — because what marks the unit is the ink, and a heavy ring only
-  eats into the fill it is pointing at.
+- **Selection is an amber glow, and nothing is drawn to make it.** The
+  selected unit's node and every edge feeding it get `.is-selected` from
+  the renderer's own attribute hooks, and `styles.css` hangs a CSS
+  `drop-shadow` pair on that class. There is no overlay group, no rails,
+  no ring: the view's whole contribution is a class name, and the mark is
+  around what is already drawn rather than over or beside it. So an edge
+  keeps its own colour *and* its own thickness, which was the point of the
+  rails too, and a selection is still one node plus every incoming edge,
+  never a lone edge.
+  Two details are load-bearing. The lengths are **user units**, because a
+  CSS filter on an SVG element resolves in that element's own coordinate
+  system — the 680-unit box, not screen pixels — so the glow scales with
+  the diagram like everything else in it. And an **edge's glow is tighter
+  than a node's** (1.5/3.5 against 2/7): an edge is a long thin band of a
+  parameter colour with the halo running its whole length, so a wide one
+  sits against that magenta or green far enough to tint how it reads,
+  which is the one thing an edge's colour has to keep saying. A node is a
+  disc with room around it and the wide falloff costs nothing.
+  This replaced "selection is black, never the accent" at the user's
+  request. Amber is `--highlight`, shared with the tensor panel's band and
+  the loss panel's tangent: one colour for everything that points at
+  something rather than measuring it, and clear of both colour maps.

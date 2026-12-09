@@ -273,13 +273,15 @@ describe("the network view", () => {
       explorer.selectUnit(WEIGHT_UNIT);
       view.render(explorer.snapshot(), netFrame({ showParameters: false }));
       const node = container.querySelector(`[data-key="n:1:${WEIGHT_UNIT.out}"]`)!;
-      // `is-plain` is what the stylesheet hangs the inside-out selected
-      // node on; the rails along its edges are drawn either way.
+      // The selection is a glow around the node, which asks nothing of
+      // what is inside it: the selected unit is the same plain ink disc
+      // as its neighbours, and still carries both classes so the
+      // stylesheet can tell them apart.
       expect(node.classList.contains("is-plain")).toBe(true);
       expect(node.classList.contains("is-selected")).toBe(true);
-      expect(container.querySelectorAll(".edge-outline")).toHaveLength(
-        2 * CHECKPOINT.architecture.layerSizes[0],
-      );
+      // Nothing is drawn over or beside it: no rails, no ring.
+      expect(container.querySelectorAll(".edge-outline")).toHaveLength(0);
+      expect(container.querySelectorAll(".selection-outline")).toHaveLength(0);
     });
 
     it("KNOCKS THE NUMBERS OUT where they sit on an ink disc", () => {
@@ -290,10 +292,10 @@ describe("the network view", () => {
       );
       expect(labels.length).toBeGreaterThan(0);
       // The ink label would be invisible on a solid ink node, so every
-      // label but the selected unit's is knocked out instead; the selected
-      // node is turned inside out, so the ordinary label reads on it.
+      // one of them is knocked out — the selected unit's included, since
+      // the glow is around its node rather than a change of fill.
       const plain = labels.filter((label) => label.classList.contains("is-plain"));
-      expect(plain).toHaveLength(labels.length - 1);
+      expect(plain).toHaveLength(labels.length);
       // With the parameters back on, no node is ink and nothing is knocked out.
       view.render(explorer.snapshot(), netFrame());
       expect(container.querySelectorAll(".dn-node-label.is-plain")).toHaveLength(0);
@@ -333,38 +335,21 @@ describe("the network view", () => {
     expect(selected).toEqual(WEIGHT_UNIT);
   });
 
-  it("RAILS EVERY EDGE INTO THE SELECTED UNIT, leaving each its colour", () => {
+  it("GLOWS EVERY EDGE INTO THE SELECTED UNIT, leaving each its own line", () => {
     explorer.selectUnit(WEIGHT_UNIT);
     view.render(explorer.snapshot(), netFrame());
-    // One unit, every edge feeding it: two rails each.
+    // One unit, every edge feeding it, marked on the edge itself: the
+    // glow is a CSS filter, so there is nothing extra in the drawing and
+    // the class is the whole of what the view does.
     const feeding = CHECKPOINT.architecture.layerSizes[0];
-    const rails = Array.from(container.querySelectorAll<SVGLineElement>(".edge-outline"));
-    expect(rails).toHaveLength(2 * feeding);
+    expect(container.querySelectorAll(".dn-edge.is-selected")).toHaveLength(feeding);
+    expect(container.querySelectorAll(".edge-outline")).toHaveLength(0);
 
     const edge = container.querySelector<SVGLineElement>('.dn-edge[data-key="e:0:0:1"]')!;
-    const at = (node: SVGLineElement) => ({
-      x: (Number(node.getAttribute("x1")) + Number(node.getAttribute("x2"))) / 2,
-      y: (Number(node.getAttribute("y1")) + Number(node.getAttribute("y2"))) / 2,
-      dx: Number(node.getAttribute("x2")) - Number(node.getAttribute("x1")),
-      dy: Number(node.getAttribute("y2")) - Number(node.getAttribute("y1")),
-    });
-    const line = at(edge);
-    // This edge's own two rails, picked out of the unit's set by direction.
-    const [one, two] = rails
-      .map(at)
-      .filter((rail) => Math.abs(rail.dx - line.dx) < 0.05 && Math.abs(rail.dy - line.dy) < 0.05);
-    // Parallel to the edge, and offset to opposite sides of it by the same
-    // distance, so the edge itself is untouched between them.
-    // Coordinates are written to two decimals of SVG user units.
-    for (const rail of [one, two]) {
-      expect(rail.dx).toBeCloseTo(line.dx, 1);
-      expect(rail.dy).toBeCloseTo(line.dy, 1);
-    }
-    expect(one.x - line.x).toBeCloseTo(line.x - two.x, 1);
-    expect(one.y - line.y).toBeCloseTo(line.y - two.y, 1);
-    expect(Math.hypot(one.x - line.x, one.y - line.y)).toBeGreaterThan(0.5);
-    // The edge keeps the colour the scale gave it.
+    // The edge keeps the colour AND the width the scale gave it: a glow
+    // is around what is drawn, never instead of it.
     expect(edge.getAttribute("stroke")).toContain("var(--param-");
+    expect(Number(edge.getAttribute("stroke-width"))).toBeGreaterThan(2);
 
     // The unit's own node wears the outline itself, and it is the only
     // selected node: a sibling unit's edges and node are untouched.

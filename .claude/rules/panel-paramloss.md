@@ -58,13 +58,16 @@ one of them blurs the slider over there. A mark that let go on a blur would
 clear the tangent at the very moment the reader asked what the step was
 going to do.
 
-**The tangent is amber (`--construction`), and that is the point of it.**
+**The tangent is amber (`--highlight`), and that is the point of it.**
 It is the only line in either panel that is not a measurement: the curves
 are the loss, the tangent is a *claim about* the loss, and at the dot it
 lies along the curve, so in the same black it read as a thickening of the
 curve rather than as something else. Amber is clear of both colour maps —
 param's magenta/green and output's red/blue — so it cannot be mistaken for
-a quantity on either scale.
+a quantity on either scale. It is the same amber the network diagram
+glows the selected unit in and the tensor panel shades its slots with: one
+colour for everything that points at something rather than measuring it,
+which is why the token is `--highlight` and not `--tangent`.
 
 **The tangent is what this panel adds.** Through the dot, at the slope
 `∂L/∂θ` read off `snapshot.train.gradient` — the gradient of the mean, never

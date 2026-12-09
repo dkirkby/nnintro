@@ -21,8 +21,8 @@ Moved out of `CLAUDE.md` so it loads only with the files it governs.
   numbers, so do not re-merge them. The inputs had a third map and no longer
   do: their axes carry their numbers, so input nodes are left unfilled and
   the two axes are plain label strips. Do not add it back without a use.
-  **Every colour in the network panel is a parameter colour**, the output
-  node included: it is a unit, so it wears its bias like the rest. Its fill
+  **Every colour in the network panel that stands for a number is a
+  parameter colour**, the output node included: it is a unit, so it wears its bias like the rest. Its fill
   was the prediction once, which made the last node of the diagram the one
   place where a colour was not a parameter — the `Parameters` box governed a
   colour that was not one, and a reader had to be told that the final node's
@@ -30,6 +30,14 @@ Moved out of `CLAUDE.md` so it loads only with the files it governs.
   node, and the scale in the gutter beside it; that gutter is the only
   output-family colour in the panel, which is what keeps the split legible.
   Do not put the prediction back on the node.
+  The third colour in that panel, the selection's amber glow
+  (`--highlight`), is deliberately on **neither** map: it points at a unit
+  rather than reporting a number, so it must not be mistakable for one.
+  That is the whole reason the hue was chosen — clear of magenta/green and
+  of red/blue — and it is why the same amber does the same job in the
+  tensor panel's band and on the loss panel's tangent. Anything else that
+  marks rather than measures belongs on it too; anything that *is* a
+  number does not.
   Within a family a colour means one number: the surface under the probe,
   the slice backgrounds and the gutter scale are the same red/blue at the
   same ŷ. Each limit is a function of the parameters and

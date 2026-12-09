@@ -176,9 +176,6 @@ function strokeWidth(value: number, limit: number): number {
   return 2.2 + 4.8 * Math.min(1, Math.abs(value) / limit);
 }
 
-/** The rails drawn along a selected edge, one each side. */
-const OUTLINE_WIDTH = 1;
-
 /**
  * The output bar, in the frame's own units: the colour strip itself, then
  * how far a marker reaches past it, then where the rotated label sits.
@@ -321,8 +318,8 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
         const selected = isSelectedUnit(nodeUnit(node));
         return {
           fill: nodeFill(node),
-          // `is-plain` is what lets the stylesheet keep the selected unit
-          // legible once every node is the same ink: see styles.css.
+          // `is-plain` is what knocks the numbers out once every node is
+          // the same ink: see styles.css.
           class: [selected ? "is-selected" : "", showParameters ? "" : "is-plain"]
             .filter(Boolean)
             .join(" "),
@@ -372,13 +369,10 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
       // With the parameters off every node is a solid ink disc, and the
       // ordinary label — ink, haloed in the panel's colour — is unreadable
       // on one. `is-plain` knocks it out instead (see styles.css). The
-      // selected node is the exception: it is turned inside out, so the
-      // ordinary label is exactly right on it.
-      nodeLabelAttrs: (node) => ({
-        class:
-          showParameters || isSelectedUnit(nodeUnit(node))
-            ? "dn-node-label"
-            : "dn-node-label is-plain",
+      // selected node is no exception: the glow is around it, not in it,
+      // so it is the same ink disc as its neighbours.
+      nodeLabelAttrs: () => ({
+        class: showParameters ? "dn-node-label" : "dn-node-label is-plain",
       }),
       edgeTitle: (edge) =>
         `${mode === "contributions" ? "contribution" : "weight"} ${format(edge.value)}`,
@@ -400,8 +394,6 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
         svg,
         snapshot,
         mode,
-        mode === "contributions" ? contributionScale : palette.param,
-        showParameters,
       );
     } else {
       closeUp(svg);
@@ -413,26 +405,19 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
   }
 
   /**
-   * Two layers the renderer does not provide: rails alongside each selected
-   * edge — every edge into the selected unit — under the edges so each
-   * weight's own colour stays on top, and a wide transparent line over each
-   * edge so a hairline is still clickable. The targets go between the edges
-   * and the nodes, or they would swallow clicks meant for a node.
+   * One layer the renderer does not provide: a wide transparent line over
+   * each edge so a hairline is still clickable. It goes between the edges
+   * and the nodes, or it would swallow clicks meant for a node.
+   *
+   * The selection used to be drawn here too, as rails alongside each
+   * selected edge. It is a CSS glow on the edge itself now, which the
+   * renderer's own `.is-selected` class is enough to ask for.
    */
-  function decorate(
-    svg: SVGSVGElement,
-    snapshot: Snapshot,
-    mode: DisplayMode,
-    scale: ColorScale,
-    showParameters: boolean,
-  ): void {
+  function decorate(svg: SVGSVGElement, snapshot: Snapshot, mode: DisplayMode): void {
     const edges = svg.querySelector(".dn-edges");
     if (!edges) return;
-    const { selection, parameters, trace } = snapshot;
+    const { parameters, trace } = snapshot;
 
-    const outlines = document.createElementNS(SVG, "g");
-    outlines.setAttribute("class", "selection-outline");
-    outlines.setAttribute("aria-hidden", "true");
     const targets = document.createElementNS(SVG, "g");
     targets.setAttribute("class", "edge-targets");
     targets.setAttribute("aria-hidden", "true");
@@ -442,22 +427,6 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
         mode === "contributions"
           ? edgeContribution(parameters, trace.act, edge)
           : edgeWeight(parameters, edge);
-      const faint =
-        showParameters && Math.abs(value ?? 0) < FAINT_FRACTION * scale.limit;
-
-      if (sameUnit(edgeUnit(edge), selection)) {
-        // Two thin rails alongside, rather than one wider line underneath:
-        // the edge keeps its own colour and thickness, and the selection
-        // reads as an outline instead of a darkened edge.
-        const drawn = showParameters
-          ? strokeWidth(value ?? 0, scale.limit)
-          : PLAIN_EDGE_WIDTH;
-        const offset = (drawn + OUTLINE_WIDTH) / 2;
-        for (const rail of rails(edge, offset)) {
-          rail.setAttribute("class", faint ? "edge-outline is-faint" : "edge-outline");
-          outlines.append(rail);
-        }
-      }
 
       const target = document.createElementNS(SVG, "line");
       setLine(target, edge);
@@ -470,7 +439,6 @@ export function createNetworkView(options: NetworkViewOptions): NetworkView {
       targets.append(target);
     }
 
-    svg.insertBefore(outlines, edges);
     edges.after(targets);
   }
 
@@ -783,25 +751,6 @@ interface Segment {
   y1: number;
   x2: number;
   y2: number;
-}
-
-/** The segment shifted `offset` to either side, along its own normal. */
-function rails(edge: Segment, offset: number): SVGElement[] {
-  const dx = edge.x2 - edge.x1;
-  const dy = edge.y2 - edge.y1;
-  const length = Math.hypot(dx, dy) || 1;
-  const nx = (-dy / length) * offset;
-  const ny = (dx / length) * offset;
-  return [1, -1].map((side) => {
-    const line = document.createElementNS(SVG, "line");
-    setLine(line, {
-      x1: edge.x1 + nx * side,
-      y1: edge.y1 + ny * side,
-      x2: edge.x2 + nx * side,
-      y2: edge.y2 + ny * side,
-    });
-    return line;
-  });
 }
 
 function setLine(line: SVGElement, edge: Segment): void {

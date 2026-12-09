@@ -14,7 +14,11 @@ vector drawn above its weight matrix, with one light dot per slot and no
 numbers. A **column** of a group is one destination unit — its bias and
 every weight feeding it — so the selected unit shades as a single vertical
 band across both rectangles, which is the same thing the network panel's
-selection means. Rows of a weight matrix are the sources. (The columns run
+selection means — and **in the same amber** (`--highlight`), shaded rather
+than glowing, because these are rectangles in a grid of rectangles and a
+glow would bleed into the neighbouring slots. Two panels saying one thing
+say it in one colour; the band was a grey wash before the network panel's
+selection became a glow. Rows of a weight matrix are the sources. (The columns run
 this way round because the bias strip sits above the matrix and has to line
 up with it.) Each rectangle carries an SVG `<title>`, so hovering **anywhere inside it**
 names it: "2×4 weights connecting the input layer to hidden layer 1". The

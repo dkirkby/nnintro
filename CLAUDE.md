@@ -194,8 +194,17 @@ beside the code they govern, in the `.claude/rules/` files listed above.
   is a function of the parameters and the dataset alone, never of the probe.
   `.claude/rules/colormaps.md` has the reasoning and the things not to put
   back.
-- **Selection is black, never the accent**, and one hairline does all of it —
-  the ring round the node is the same width as the rails beside its edges.
+- **Selection is amber (`--highlight`), and it is a glow, not an outline.**
+  The selected node and every edge feeding it carry a CSS `drop-shadow`
+  halo in that colour, and the tensor panel shades the same unit's slots
+  with it. One colour for everything that *points at* something rather
+  than measuring it — the loss panel's tangent is the third use — and it
+  is clear of both colour maps, so it can sit beside a magenta weight or a
+  red surface without being read as a value on either. This replaces the
+  "selection is black, never the accent" rule, at the user's request: the
+  ink ring and the rails along each edge are gone, and with them the
+  inside-out trick that kept a selected node visible once the parameters
+  were switched off — a glow asks nothing of the shape it is around.
   See `.claude/rules/panel-network.md`.
 - **`state.ts` records an edit BEFORE it notifies subscribers.** The views
   build the predicted-vs-actual comparison from `lastEdit()` inside the
