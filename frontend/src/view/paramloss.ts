@@ -39,7 +39,13 @@ import {
 import type { Snapshot } from "../state.js";
 import { gradientBar, type ColorScale } from "./colormap.js";
 import { format } from "./network.js";
-import { DEFAULT_PLOT_HEIGHT, observePlotBox, PLOT_WIDTH } from "./plotbox.js";
+import {
+  DEFAULT_PLOT_HEIGHT,
+  DOT_RADIUS,
+  observePlotBox,
+  PLOT_WIDTH,
+  valueDot,
+} from "./plotbox.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 const PLOT = { width: PLOT_WIDTH };
@@ -52,7 +58,6 @@ const PLOT = { width: PLOT_WIDTH };
  * away. The floor is lifted by a dot's radius and its outline instead, so
  * the zero line is still the zero line and the dot on it is whole.
  */
-const DOT_RADIUS = 3.5;
 const ZERO_FLOOR = DOT_RADIUS + 1.5;
 
 /**
@@ -278,6 +283,15 @@ export function createParamLossView(options: ParamLossOptions): ParamLossView {
     // The grey ones first and the one in ink over them, so the curve being
     // read is never crossed out by its own siblings.
     for (const curve of curves) if (curve !== current) draw(curve, false);
+    // Each idle parameter marked at its own current value, hollow. Every
+    // curve passes through the current loss there, so these all land on
+    // the dotted level line and it reads as a row of current values, at
+    // the same x as each parameter's slider in the sweeps panel.
+    for (const curve of curves) {
+      if (curve !== current && Number.isFinite(curve.loss)) {
+        marks.push(valueDot(toX(curve.current), toY(curve.loss), describeParameter(curve.ref), false));
+      }
+    }
     if (current) draw(current, true);
 
     // The tangent, under the dot that anchors it: ∂L/∂θ drawn at the one
@@ -300,13 +314,7 @@ export function createParamLossView(options: ParamLossOptions): ParamLossView {
     }
 
     if (current && Number.isFinite(current.loss)) {
-      const dot = document.createElementNS(SVG, "circle");
-      dot.setAttribute("cx", toX(current.current).toFixed(2));
-      dot.setAttribute("cy", toY(current.loss).toFixed(2));
-      dot.setAttribute("r", String(DOT_RADIUS));
-      dot.setAttribute("class", "param-dot");
-      dot.setAttribute("data-param", describeParameter(current.ref));
-      marks.push(dot);
+      marks.push(valueDot(toX(current.current), toY(current.loss), describeParameter(current.ref), true));
 
       // Above the dot where there is room under it, below where there is
       // not: the loss line can sit hard against either edge of the frame.

@@ -49,7 +49,12 @@ import {
 import type { Snapshot } from "../state.js";
 import { gradientBar, type ColorScale } from "./colormap.js";
 import { format } from "./network.js";
-import { DEFAULT_PLOT_HEIGHT, observePlotBox, PLOT_WIDTH } from "./plotbox.js";
+import {
+  DEFAULT_PLOT_HEIGHT,
+  observePlotBox,
+  PLOT_WIDTH,
+  valueDot,
+} from "./plotbox.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 const PLOT = { width: PLOT_WIDTH };
@@ -444,15 +449,32 @@ export function createParamSpaceView(options: ParamSpaceOptions): ParamSpaceView
     for (const curve of curves) {
       if (curve !== current) draw(curve, false);
     }
+    // Each idle parameter marked at its own current value, hollow. Every
+    // curve passes through the current output there, so these all land on
+    // the dotted output line and it reads as a row of current values, at
+    // the same x as each parameter's slider below it.
+    for (const curve of curves) {
+      if (curve !== current) {
+        marks.push(
+          valueDot(
+            toX(curve.current),
+            toY(curve.output),
+            describeParameter(curve.ref),
+            false,
+          ),
+        );
+      }
+    }
     if (current) {
       draw(current, true);
-      const dot = document.createElementNS(SVG, "circle");
-      dot.setAttribute("cx", toX(current.current).toFixed(2));
-      dot.setAttribute("cy", toY(current.output).toFixed(2));
-      dot.setAttribute("r", "3.5");
-      dot.setAttribute("class", "param-dot");
-      dot.setAttribute("data-param", describeParameter(current.ref));
-      marks.push(dot);
+      marks.push(
+        valueDot(
+          toX(current.current),
+          toY(current.output),
+          describeParameter(current.ref),
+          true,
+        ),
+      );
     }
     // The output line can sit anywhere, including hard against an edge, so
     // the symbols take the roomier side of it and the ŷ label the other.

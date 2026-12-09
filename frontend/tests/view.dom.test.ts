@@ -987,10 +987,13 @@ describe("the parameters → output panel", () => {
   it("INKS AND NAMES ONE CURVE, the one whose slider is under the hand", () => {
     explorer.selectUnit(WEIGHT_UNIT);
     view.render(explorer.snapshot(), frame());
-    // Nothing held: every curve is grey context, and a dot or a symbol
+    // Nothing held: every curve is grey context, and ink or a symbol
     // would be a claim about a parameter nothing on screen has picked.
+    // Each curve still carries a hollow dot at its own current value --
+    // that is where the model is, which is true whoever is holding what.
     expect(container.querySelectorAll(".param-curve.is-current")).toHaveLength(0);
-    expect(container.querySelectorAll(".param-dot")).toHaveLength(0);
+    expect(container.querySelectorAll(".param-dot:not(.is-idle)")).toHaveLength(0);
+    expect(container.querySelectorAll(".param-dot.is-idle")).toHaveLength(3);
     expect(container.querySelectorAll(".param-symbol")).toHaveLength(0);
 
     // One at a time, whichever one it is -- and the dot, the symbol and the
@@ -1000,7 +1003,7 @@ describe("the parameters → output panel", () => {
       const inked = Array.from(container.querySelectorAll(".param-curve.is-current"));
       expect(inked.map((node) => node.getAttribute("data-param"))).toEqual([key]);
       expect(
-        Array.from(container.querySelectorAll(".param-dot")).map((node) =>
+        Array.from(container.querySelectorAll(".param-dot:not(.is-idle)")).map((node) =>
           node.getAttribute("data-param"),
         ),
       ).toEqual([key]);
@@ -1023,7 +1026,7 @@ describe("the parameters → output panel", () => {
         node.getAttribute("data-param"),
       ),
     ).toEqual(["W[0][1][1]"]);
-    expect(container.querySelectorAll(".param-dot")).toHaveLength(1);
+    expect(container.querySelectorAll(".param-dot:not(.is-idle)")).toHaveLength(1);
 
     // It is the shell that drops it, when the parameters it named are
     // gone: this panel's own job is only to say what was picked up.
@@ -1080,7 +1083,7 @@ describe("the parameters → output panel", () => {
     // current output at its own current value.
     for (const index of [0, 1, 2]) {
       grab(index);
-      const dots = Array.from(container.querySelectorAll(".param-dot"));
+      const dots = Array.from(container.querySelectorAll(".param-dot:not(.is-idle)"));
       expect(dots).toHaveLength(1);
       expect(Number(dots[0].getAttribute("cy"))).toBeCloseTo(level, 2);
       release();
@@ -1222,7 +1225,7 @@ describe("the parameters → output panel", () => {
     // the line, which has moved with the output.
     grab(2);
     const level = Number(container.querySelector(".output-level")!.getAttribute("y1"));
-    const dots = Array.from(container.querySelectorAll(".param-dot"));
+    const dots = Array.from(container.querySelectorAll(".param-dot:not(.is-idle)"));
     expect(dots).toHaveLength(1);
     expect(dots[0].getAttribute("data-param")).toBe("W[0][1][1]");
     expect(Number(dots[0].getAttribute("cy"))).toBeCloseTo(level, 2);
@@ -2491,7 +2494,8 @@ describe("the parameters → loss panel", () => {
     draw();
     // Nothing held: grey context, no claim about any one parameter.
     expect(container.querySelectorAll(".param-curve.is-current")).toHaveLength(0);
-    expect(container.querySelectorAll(".param-dot")).toHaveLength(0);
+    expect(container.querySelectorAll(".param-dot:not(.is-idle)")).toHaveLength(0);
+    expect(container.querySelectorAll(".param-dot.is-idle")).toHaveLength(3);
     expect(container.querySelectorAll(".loss-tangent")).toHaveLength(0);
 
     active = { kind: "weight", layer: 0, out: 1, in: 1 };
@@ -2502,7 +2506,7 @@ describe("the parameters → loss panel", () => {
       ),
     ).toEqual(["W[0][1][1]"]);
     expect(
-      Array.from(container.querySelectorAll(".param-dot")).map((node) =>
+      Array.from(container.querySelectorAll(".param-dot:not(.is-idle)")).map((node) =>
         node.getAttribute("data-param"),
       ),
     ).toEqual(["W[0][1][1]"]);
@@ -2518,7 +2522,7 @@ describe("the parameters → loss panel", () => {
     for (const ref of unitParameters(explorer.snapshot().parameters, WEIGHT_UNIT)) {
       active = ref;
       draw();
-      const dot = container.querySelector(".param-dot")!;
+      const dot = container.querySelector(".param-dot:not(.is-idle)")!;
       expect(Number(dot.getAttribute("cy"))).toBeCloseTo(level(), 2);
     }
   });
@@ -2557,7 +2561,7 @@ describe("the parameters → loss panel", () => {
     // is. Each endpoint is written at two decimals, so their midpoint can
     // sit half of one of those off the dot -- call it one, since halving
     // two rounded decimals lands on the boundary in binary.
-    const dot = container.querySelector(".param-dot")!;
+    const dot = container.querySelector(".param-dot:not(.is-idle)")!;
     expect(Math.abs((x0 + x1) / 2 - Number(dot.getAttribute("cx")))).toBeLessThanOrEqual(0.01);
     expect(Math.abs((y0 + y1) / 2 - Number(dot.getAttribute("cy")))).toBeLessThanOrEqual(0.01);
   });
@@ -2591,6 +2595,44 @@ describe("the parameters → loss panel", () => {
     for (const length of lengths) expect(length).toBeCloseTo(42, 1);
   });
 
+  it("MARKS EVERY PARAMETER'S CURRENT VALUE, hollow for all but the one in ink", () => {
+    explorer.selectUnit(WEIGHT_UNIT);
+    const refs = unitParameters(explorer.snapshot().parameters, WEIGHT_UNIT);
+    active = refs[1];
+    draw();
+
+    // One filled, the rest hollow, and between them every parameter of
+    // the unit exactly once.
+    const inked = Array.from(container.querySelectorAll(".param-dot:not(.is-idle)"));
+    const idle = Array.from(container.querySelectorAll(".param-dot.is-idle"));
+    expect(inked).toHaveLength(1);
+    expect(inked[0].getAttribute("data-param")).toBe(describeParameter(refs[1]));
+    expect(idle.map((node) => node.getAttribute("data-param")).sort()).toEqual(
+      [refs[0], refs[2]].map(describeParameter).sort(),
+    );
+    // Same size either way: the mark says where, not which.
+    for (const dot of [...inked, ...idle]) {
+      expect(dot.getAttribute("r")).toBe(inked[0].getAttribute("r"));
+    }
+
+    // All of them on the current-loss line, which is the claim the panel
+    // is making: each curve passes through today's loss at today's value.
+    const level = Number(container.querySelector(".loss-level")!.getAttribute("y1"));
+    for (const dot of [...inked, ...idle]) {
+      expect(Number(dot.getAttribute("cy"))).toBeCloseTo(level, 2);
+    }
+    // And each at its own parameter's value on the x axis, in order.
+    const xs = idle
+      .slice()
+      .sort((a, b) => Number(a.getAttribute("cx")) - Number(b.getAttribute("cx")));
+    const values = [refs[0], refs[2]]
+      .map((ref) => readParameter(explorer.snapshot().parameters, ref))
+      .sort((a, b) => a - b);
+    expect(xs.map((dot) => Number(dot.getAttribute("cx")))).toEqual(
+      values.map((value) => Number((((value + 2) / 4) * 300).toFixed(2))),
+    );
+  });
+
   it("KEEPS A ZERO LOSS OFF THE FRAME, so a fitted model's dot is whole", () => {
     // This checkpoint fits its own generator to 1e-33, which is zero as
     // far as the axis is concerned: without a floor the dot would be
@@ -2600,7 +2642,7 @@ describe("the parameters → loss panel", () => {
     draw();
     expect(explorer.snapshot().train.meanLoss).toBeLessThan(1e-12);
 
-    const dot = container.querySelector(".param-dot")!;
+    const dot = container.querySelector(".param-dot:not(.is-idle)")!;
     const cy = Number(dot.getAttribute("cy"));
     const r = Number(dot.getAttribute("r"));
     // Inside the frame by its whole radius, and still *at* the foot

@@ -1,5 +1,6 @@
 /**
- * How the two parameter plots are sized, which is one decision for both.
+ * What the two parameter plots share: how they are sized, and the dot
+ * each marks a parameter's current value with.
  *
  * "Parameters → output" and "Parameters → loss" are read against each
  * other: the same parameters, the same x axis, the same curve in ink. So
@@ -16,8 +17,20 @@
  * the labels with them.
  */
 
+const SVG = "http://www.w3.org/2000/svg";
+
 /** The width of both plots' own coordinate system, in their own units. */
 export const PLOT_WIDTH = 300;
+
+/**
+ * The radius of a current-value dot, in plot units, in both panels.
+ *
+ * One number because the two panels mark the same thing at the same size:
+ * filled for the parameter in ink, hollow for its siblings. The loss
+ * panel's zero floor is derived from it, so a dot at a loss of zero is
+ * whole.
+ */
+export const DOT_RADIUS = 3.5;
 
 /**
  * The height to draw at before anything has been measured.
@@ -74,4 +87,37 @@ export function observePlotBox(
   });
   observer.observe(figure);
   return () => observer.disconnect();
+}
+
+/**
+ * A parameter's current value, marked on its own curve.
+ *
+ * **Filled for the parameter in ink, hollow for the rest**, at one size
+ * either way. Every curve passes through the current output (or the
+ * current loss) at its own current value, so all of these land on the
+ * panel's dotted level line: the line becomes a row of current values,
+ * each at the same x as that parameter's slider below it. Without the
+ * hollow ones, four of the five parameters of a unit are a grey curve
+ * with no mark on it and nothing says where along it the model actually
+ * is -- the one thing the curve is drawn to answer.
+ *
+ * Draw the hollow ones with the grey curves, before the one in ink, so
+ * the curve being read is over them rather than under.
+ */
+export function valueDot(
+  x: number,
+  y: number,
+  name: string,
+  inInk: boolean,
+): SVGElement {
+  const dot = document.createElementNS(SVG, "circle");
+  dot.setAttribute("cx", x.toFixed(2));
+  dot.setAttribute("cy", y.toFixed(2));
+  dot.setAttribute("r", String(DOT_RADIUS));
+  dot.setAttribute("class", inInk ? "param-dot" : "param-dot is-idle");
+  dot.setAttribute("data-param", name);
+  const title = document.createElementNS(SVG, "title");
+  title.textContent = `${name} now`;
+  dot.append(title);
+  return dot;
 }

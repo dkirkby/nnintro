@@ -19,7 +19,11 @@ would be if that one parameter were different and everything else held
 (`lossCurves`, `model/curves.ts`). Every curve passes through the current
 loss at its own current value, so the dot lands on the dotted current-loss
 line wherever along the axis it sits — the same structural claim the output
-sweeps make, and the quickest check that the panel is right.
+sweeps make, and the quickest check that the panel is right. **Every
+parameter is marked**, filled for the one in ink and hollow for the rest
+(`valueDot`, `view/plotbox.ts`), so that line carries a mark per parameter
+and the claim can be checked on all of them at once rather than one drag
+at a time.
 
 **The curves are slices, and the legend says so.** Each is `L(θ)` with
 every *other* parameter held where it is, so editing any one of them moves

@@ -16,9 +16,16 @@ that parameter alone is swept across the parameter scale, everything else
 held. Each has one slider under the plot, in the same order.
 
 **One curve at a time is in ink**, and it is the one whose slider is under
-the hand: that curve alone is black, carries a dot at its current value and
-is named there (`b`, `w₀`, …), and the rest are grey context — no dot, no
-name. The question being asked is always about one parameter, the one being
+the hand: that curve alone is black, carries a **filled** dot at its
+current value and is named there (`b`, `w₀`, …); the rest are grey context
+with no name. Every curve is marked at its own current value, though —
+**hollow and grey for the ones not in ink**, the same size as the filled
+one (`valueDot`, `view/plotbox.ts`), because where the model actually sits
+on a curve is the first thing that curve is drawn to answer and it is as
+true of the siblings as of the one being worked. The fill says which
+parameter has the reader's hand on it; the mark itself says where. They
+all land on the dotted level line, at the same x as their own sliders, so
+that line reads as a row of current values. The question being asked is always about one parameter, the one being
 moved; the others are there to say what else belongs to this unit and to
 show that they move too. Every curve passes through the current output at
 its own current value, so **the dot lands on the horizontal output line**

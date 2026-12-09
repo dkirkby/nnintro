@@ -492,6 +492,9 @@ h2.has-help { display: flex; align-items: center; gap: 8px; }
 .param-curve { fill: none; stroke: var(--curve-idle); stroke-width: 1.2; }
 .param-curve.is-current { stroke: var(--ink); stroke-width: 1.8; }
 .param-dot { fill: var(--ink); stroke: var(--surface); stroke-width: 1.5; }
+/* The same mark, the same size, for a parameter that is not the one being
+   worked: where that one sits on its own curve, in the curve's own grey. */
+.param-dot.is-idle { fill: none; stroke: var(--curve-idle); stroke-width: 1.2; }
 /* Which line it is: the symbol sits over the dot, on the output line the
    curve passes through, so it names the curve at the one point every curve
    is guaranteed to touch. */
