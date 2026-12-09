@@ -21,6 +21,23 @@ loss at its own current value, so the dot lands on the dotted current-loss
 line wherever along the axis it sits — the same structural claim the output
 sweeps make, and the quickest check that the panel is right.
 
+**The curves are slices, and the legend says so.** Each is `L(θ)` with
+every *other* parameter held where it is, so editing any one of them moves
+all the rest — the loss does not decompose into independent per-parameter
+terms, and a unit's bias and weights all feed the same `z`. Measured on
+the output unit of the tilted plane, moving its bias by 0.8 slid the `w₀`
+slice's minimum from −0.30 to −0.80 and lifted its floor from 0 to 0.19
+while the curvature stayed at 1.0192 to four places: the model is linear
+in that unit's own parameters, so the parabola translates without changing
+shape. On a hidden unit even that fails — the same experiment more than
+doubled the curvature, because the model is not linear in those parameters
+and ReLU switches samples in and out. A reader who does not know this
+reads the panel as five independent 1-D problems, which is the
+misconception the whole panel is best placed to correct, so the `?`
+legend carries it: the curves cross at the current loss, that crossing
+moves with every edit, and it is the same reason a large-η step does not
+land where the tangent points.
+
 **The probe plays no part in it.** This is the loss over a split, not the
 loss at one point, which is exactly what makes it the surface a gradient
 step descends. A probe drag must not change anything in this panel, and

@@ -375,7 +375,13 @@ export function createParamLossView(options: ParamLossOptions): ParamLossView {
         ? `Take hold of a slider to see it. `
         : `It reads ${format(frame.slope)} now. `) +
       `STEP moves every parameter in the network one gradient-descent step ` +
-      `down that slope, θ ← θ − η ∂L/∂θ, at the η chosen beside it. The ` +
+      `down that slope, θ ← θ − η ∂L/∂θ, at the η chosen beside it. ` +
+      `Every curve is a slice taken with the others held where they are, ` +
+      `so editing any one of them moves all the rest: they cross at the ` +
+      `current loss, and that crossing goes wherever an edit puts it. ` +
+      `It is also why a step does not land where the tangent points once η ` +
+      `is large — the tangent is the slope of this slice, and the step ` +
+      `moves every parameter in the network at once. The ` +
       `probe is not in any of this: this is the loss over the training ` +
       `split, not at one point.`;
   }
