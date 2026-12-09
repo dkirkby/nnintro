@@ -143,8 +143,17 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       `${spec.title} panel. Arrow keys move it, shift and arrow keys resize it.`,
     );
 
+    // The name goes in a span of its own, not straight into the `h2`:
+    // `setTitle` rewrites it on the neuron panel with every render, and
+    // writing `textContent` on the heading would take the `?` button
+    // `view/help.ts` appended to it with the old name. The button came
+    // back on the next help popup and nowhere else -- which is to say,
+    // the neuron panel silently had no help at all.
     const title = document.createElement("h2");
-    title.textContent = spec.title;
+    const name = document.createElement("span");
+    name.className = "panel-title-text";
+    name.textContent = spec.title;
+    title.append(name);
 
     const fold = document.createElement("button");
     fold.type = "button";
@@ -172,7 +181,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
 
     sections.set(spec.id, section);
     bodies.set(spec.id, body);
-    titles.set(spec.id, title);
+    titles.set(spec.id, name);
     folds.set(spec.id, fold);
 
     bar.addEventListener("pointerdown", (event) => startDrag(spec.id, event));

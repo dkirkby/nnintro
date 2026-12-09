@@ -1256,19 +1256,22 @@ describe("the inspector", () => {
    * checkpoint switch can take away.
    */
   let neuronBody: HTMLElement;
+  let neuronLegend: HTMLElement;
   /** The neuron panel's name lives in its title bar, so it is handed out. */
   let neuronTitle = "";
 
   beforeEach(() => {
     container = document.createElement("div");
     neuronBody = document.createElement("div");
-    container.append(neuronBody);
+    neuronLegend = document.createElement("p");
+    container.append(neuronBody, neuronLegend);
     document.body.replaceChildren(container);
     explorer = createExplorer(CHECKPOINT);
     explorer.setProbe({ kind: "free", x: [0.649, -0.64] });
     neuronTitle = "";
     inspector = createInspector({
       neuron: neuronBody,
+      legend: neuronLegend,
       setNeuronTitle: (title) => {
         neuronTitle = title;
       },
@@ -1375,6 +1378,54 @@ describe("the inspector", () => {
     expect(body.children).toHaveLength(2);
     expect(body.children[0].classList.contains("neuron-math")).toBe(true);
     expect(body.lastElementChild!.classList.contains("phi-plot")).toBe(true);
+  });
+
+  it("KEEPS A PANEL'S OWN FURNITURE when its title is rewritten", () => {
+    // The neuron panel is retitled on every render. Writing the name
+    // straight into the `h2` took the `?` button with it, so the one
+    // panel whose title changes was the one panel with no help.
+    const panel = document.createElement("div");
+    const heading = document.createElement("h2");
+    const text = document.createElement("span");
+    text.className = "panel-title-text";
+    text.textContent = "Neuron";
+    heading.append(text);
+    panel.append(heading);
+    document.body.append(panel);
+
+    const legend = document.createElement("p");
+    const help = createHelp(panel, legend, "Neuron");
+    expect(heading.querySelectorAll(".help-button")).toHaveLength(1);
+
+    // What `setTitle` does, on the element the workspace hands it.
+    text.textContent = "Neuron: layer 1, unit 1";
+    expect(heading.querySelectorAll(".help-button")).toHaveLength(1);
+    expect(heading.textContent).toContain("layer 1, unit 1");
+    help.destroy();
+    panel.remove();
+  });
+
+  it("EXPLAINS ITSELF IN ITS LEGEND, selected or not", () => {
+    // Nothing selected: the legend still says what the panel is for,
+    // since the `?` is on the title bar and is there to be asked.
+    inspector.render(explorer.snapshot());
+    expect(neuronLegend.textContent).toMatch(/activation function/);
+    expect(neuronLegend.textContent).toMatch(/until a unit is selected/);
+
+    // Selected: it names the unit and the function that unit applies.
+    explorer.selectUnit({ layer: 0, out: 1 });
+    inspector.render(explorer.snapshot());
+    expect(neuronLegend.textContent).toContain("layer 1 unit 1");
+    expect(neuronLegend.textContent).toContain("ReLU(z)");
+    // And discloses the kink convention, which this panel is the only
+    // place in the app that states (PLAN.md section 4).
+    expect(neuronLegend.textContent).toMatch(/z = 0 ReLU has no derivative/);
+
+    // The output unit applies none, and the legend says that instead.
+    explorer.selectUnit({ layer: 1, out: 0 });
+    inspector.render(explorer.snapshot());
+    expect(neuronLegend.textContent).toContain("applies no nonlinearity");
+    expect(neuronLegend.textContent).not.toContain("φ′(z) is the slope");
   });
 
   it("names the output unit's activation as the identity it is", () => {
@@ -2350,6 +2401,7 @@ describe("the panels at every selectable shape", () => {
     it("WRITES ONE TABLE ROW PER INPUT TERM of the selected neuron", () => {
       const inspector = createInspector({
         neuron: container,
+        legend: document.createElement("p"),
         setNeuronTitle: () => {},
         activation,
         task: checkpoint.dataset.task,

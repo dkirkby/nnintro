@@ -44,6 +44,14 @@ floated back where it came from. The arrow keys move a panel too, and
 vertically they step past the neighbour rather than by a row, for the same
 reason.
 
+**A panel's name lives in a `span.panel-title-text`, not in the `h2`
+itself**, and `setTitle` writes to the span. The heading is where other
+things are hung: `view/help.ts` appends the `?` button to it. Writing
+`textContent` on the heading took that button away with the old name — so
+the neuron panel, the one panel whose title is rewritten on every render,
+was the one panel that silently had no help at all. Anything else added to
+a title bar later inherits the same protection.
+
 Three things about that module are easy to undo by accident. Compaction
 places panels **in row order**, with the dragged one winning only its own
 row: placing it first instead means a panel resized at the bottom of the

@@ -7,28 +7,33 @@ paths:
 
 Moved out of `CLAUDE.md` so it loads only with the files it governs.
 
-The inspector is two panels: "Prediction and loss", which also carries the
-predicted-vs-actual comparison after an edit, and "Neuron: …", which reads
-top to bottom as the neuron computes: one table row per input term (`i=n`,
+The inspector is one panel now, "Neuron: …". ("Prediction and loss" sat
+beside it and is gone; `panel-paramloss.md` lists what went with it.) It
+reads top to bottom as the neuron computes: one table row per input term (`i=n`,
 `wᵢ`, `aᵢ`, `wᵢ·aᵢ` — no bias row, since the bias is not a term of the sum),
 then `Preactivation z = Σ wᵢ aᵢ + bias = …` and `Activation a = ReLU(z) = …`
 written out with their values, and beside all of that — to the right while
 the panel is wide enough, wrapping underneath when it is not — **a plot of
 the activation function with that unit's own (z, a) marked on it**. Nothing
 follows it. The slope `φ′(z)` stays among those lines because it is the only
-place the ReLU convention is disclosed (PLAN.md section 4). Both panels'
-numbers sit next to their labels rather than at the far edge: the readouts
-are a two-column grid of `max-content` (the rows are `display: contents`)
-and the contributions table is `width: auto`. The inspector row is a wrapping
-flex row of content-width panels, not equal columns: the neuron panel needs
-the room its plot takes and the prediction readouts do not.
+place the ReLU convention is disclosed (PLAN.md section 4). The numbers sit
+next to their labels rather than at the far edge: the contributions table is
+`width: auto`.
 
-Of the two, only the neuron panel is about a unit, so it is the only one
-that empties: with nothing selected it is one line of text (`.panel-empty`)
-and its **title drops back to "Neuron"**, because a panel still titled
-"Neuron: layer 2, unit 0" over a blank body would name a unit that nothing
-else on screen marks. "Prediction and loss" is about the whole network and
-is always there.
+Its `?` legend is written by the view, not the shell, because it names the
+selected unit and the function *that unit* applies — the output layer's
+identity rather than the hidden layers' ReLU — and it says the kink
+convention a second time, where a reader asking what the panel is for will
+meet it. It is written in the empty state too: the `?` is on the title bar
+and is there to be asked before anything is selected.
+
+The panel is about a unit, so it empties with the selection: one line of
+text (`.panel-empty`), and its **title drops back to "Neuron"**, because a
+panel still titled "Neuron: layer 2, unit 0" over a blank body would name a
+unit that nothing else on screen marks. **The `?` popup keeps the plain
+name either way** — `createHelp` is told "Neuron" once and names the button
+and the popup from it, so the help does not rename itself under the reader
+every time they click a different node.
 
 The line under the panels is standing instructions only. It used to
 announce each edit (`W[0][2][0]: -0.642 → -0.645`); an edit's before and

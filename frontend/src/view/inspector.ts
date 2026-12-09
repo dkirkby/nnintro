@@ -31,6 +31,8 @@ const PHI_SAMPLES = 81;
 export interface InspectorOptions {
   /** Where the neuron's arithmetic goes: a panel body the shell owns. */
   neuron: HTMLElement;
+  /** Written by this view, displayed in the panel's `?` popup. */
+  legend: HTMLElement;
   /**
    * The neuron panel's name changes with the selection, and the name is in
    * the panel's own title bar rather than inside its body, so the inspector
@@ -182,6 +184,33 @@ export function createInspector(options: InspectorOptions): Inspector {
 
     layout.append(math, activationPlot(phi, z, a));
     section.append(layout);
+
+    // The panel reads top to bottom as the unit computes, and the legend
+    // says what each step is for rather than repeating the numbers beside
+    // it -- they are on screen already.
+    options.legend.textContent =
+      `What layer ${layer + 1} unit ${unit} computes, in the order it ` +
+      `happens. One row of the table per input term wᵢ·aᵢ; those summed ` +
+      `with the unit's bias give the preactivation z; the activation ` +
+      `a = ${activationName(phi)}(z) follows from it. The bias has no row ` +
+      `of its own because it is not a term of the sum over i — it enters ` +
+      `on the line underneath. ` +
+      `Beside that is ${activationName(phi)} itself, with this unit's own ` +
+      `(z, a) marked on it. Both axes carry one scale, so the identity ` +
+      `and ReLU's on-arm really are at 45° and the shape in the frame is ` +
+      `the function's own. The curve never moves: editing any parameter ` +
+      `of this unit slides the dot along it. ` +
+      (isOutput
+        ? `This is the output layer, which applies no nonlinearity, so ` +
+          `its function is the identity and a is z.`
+        : `φ′(z) is the slope there, which is what a change arriving from ` +
+          `upstream gets multiplied by — zero on ReLU's off-arm, where ` +
+          `the unit blocks it entirely. ` +
+          (activation === "relu"
+            ? `At exactly z = 0 ReLU has no derivative at all; the 0 ` +
+              `reported there is a convention, and the panel says so when ` +
+              `it lands on it.`
+            : ``));
     return section;
   }
 
@@ -193,6 +222,10 @@ export function createInspector(options: InspectorOptions): Inspector {
       const selection = snapshot.selection;
       if (selection === null) {
         options.setNeuronTitle("Neuron");
+        options.legend.textContent =
+          "One unit's arithmetic, written out term by term, with the " +
+          "activation function plotted beside it — so this panel is empty " +
+          "until a unit is selected in the Network panel.";
         const message = document.createElement("p");
         message.className = "panel-empty";
         message.textContent =

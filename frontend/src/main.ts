@@ -153,7 +153,7 @@ const PANELS: PanelSpec[] = [
     title: "Neuron",
     rect: { x: 5, y: 56, w: 7, h: 20 },
     limits: { minW: 3, maxW: 12, minH: 8, maxH: 50 },
-    body: `<div id="neuron"></div>`,
+    body: `<div id="neuron"></div><p class="legend" id="neuron-legend"></p>`,
   },
 ];
 
@@ -219,6 +219,7 @@ async function start(): Promise<void> {
     params: app.querySelector<HTMLElement>("#param-legend")!,
     loss: app.querySelector<HTMLElement>("#loss-legend")!,
     tensors: app.querySelector<HTMLElement>("#tensor-legend")!,
+    neuron: app.querySelector<HTMLElement>("#neuron-legend")!,
   };
   const helps: Help[] = (
     [
@@ -227,6 +228,10 @@ async function start(): Promise<void> {
       ["params", legends.params, "Parameters → output"],
       ["paramloss", legends.loss, "Parameters → loss"],
       ["tensors", legends.tensors, "Parameter Tensors"],
+      // "Neuron", not the panel's own title: that title carries the
+      // selected unit and changes under the reader, and `createHelp`
+      // names the popup and its button once.
+      ["neuron", legends.neuron, "Neuron"],
     ] as [string, HTMLElement, string][]
   ).map(([panel, legend, name]) => createHelp(workspace.panel(panel), legend, name));
 
@@ -492,6 +497,7 @@ async function start(): Promise<void> {
     });
     const inspector = createInspector({
       neuron: app.querySelector("#neuron")!,
+      legend: legends.neuron,
       setNeuronTitle: (title) => workspace.setTitle("neuron", title),
       activation,
       task: dataset.task,
